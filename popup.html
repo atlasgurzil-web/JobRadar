@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Skills Manager</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <div id="skills-view" class="view">
+      <header class="header">
+        <h1>Mes Skills</h1>
+        <button id="open-jobs-db-btn" type="button" class="btn-secondary">Base d'offres (0)</button>
+      </header>
+
+      <form id="add-form" class="add-form" autocomplete="off">
+        <input
+          id="new-skill-input"
+          type="text"
+          placeholder="Ajouter un skill (ex: React, SQL...)"
+          aria-label="Nouveau skill"
+          maxlength="80"
+        />
+        <button type="submit" class="btn-primary">Ajouter</button>
+      </form>
+
+      <section class="calendar-section" aria-label="Calendrier des candidatures">
+        <div class="calendar-header">
+          <button id="prev-month-btn" type="button" class="icon-btn" aria-label="Mois précédent">&lt;</button>
+          <div class="calendar-title-group">
+            <span id="calendar-month-label" class="calendar-month-label"></span>
+            <button id="today-btn" type="button" class="btn-action" title="Revenir à aujourd'hui">Aujourd'hui</button>
+          </div>
+          <button id="next-month-btn" type="button" class="icon-btn" aria-label="Mois suivant">&gt;</button>
+        </div>
+        <div id="calendar-days" class="calendar-days"></div>
+      </section>
+
+      <div class="table-wrap">
+        <table class="skills-table" aria-label="Tableau des skills">
+          <thead>
+            <tr>
+              <th>Skills</th>
+              <th>ln jobs</th>
+              <th>ln posts</th>
+              <th>remotely</th>
+              <th>twitter</th>
+            </tr>
+          </thead>
+          <tbody id="skills-tbody"></tbody>
+        </table>
+        <div id="empty-state" class="empty-state" hidden>
+          Aucun skill enregistré. Ajoutez-en un ci-dessus.
+        </div>
+      </div>
+
+      <div id="status-msg" class="status-msg" role="status" aria-live="polite" hidden></div>
+    </div>
+
+    <div id="jobs-db-view" class="view" hidden>
+      <header class="header">
+        <h1 id="jobs-db-title">Base d'offres LinkedIn (0)</h1>
+        <button id="back-to-skills-btn" type="button" class="btn-secondary">← Retour</button>
+      </header>
+
+      <div class="table-wrap">
+        <table class="jobs-db-table" aria-label="Base d'offres LinkedIn">
+          <thead>
+            <tr>
+              <th>Rôle</th>
+              <th>Entreprise</th>
+              <th>Date</th>
+              <th>Lien</th>
+            </tr>
+          </thead>
+          <tbody id="jobs-db-tbody"></tbody>
+        </table>
+        <div id="jobs-db-empty" class="empty-state" hidden>
+          Aucune offre LinkedIn enregistrée pour le moment.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

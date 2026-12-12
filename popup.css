@@ -1,0 +1,505 @@
+:root {
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --surface-hover: #f1f5f9;
+  --border: #cbd5e1;
+  --border-subtle: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #475569;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-active: #1e40af;
+  --link-bg: #eff6ff;
+  --link-border: #bfdbfe;
+  --link-text: #1d4ed8;
+  --link-hover-bg: #dbeafe;
+  --danger: #dc2626;
+  --danger-bg: #fef2f2;
+  --success: #15803d;
+  --success-bg: #f0fdf4;
+  --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.25);
+  --radius: 8px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--bg);
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  max-width: 860px;
+  margin: 24px auto;
+  padding: 16px;
+  gap: 12px;
+}
+
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.view[hidden] {
+  display: none;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.btn-secondary {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 6px 12px;
+}
+
+.btn-secondary:hover {
+  background: var(--surface-hover);
+}
+
+.jobs-db-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.jobs-db-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-hover);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.jobs-db-table tbody tr {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.jobs-db-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.jobs-db-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.jobs-db-table td {
+  padding: 8px 10px;
+  vertical-align: middle;
+  font-size: 13px;
+}
+
+.jobs-db-title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.jobs-db-muted {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+button {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  border: none;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn-primary {
+  background: var(--primary);
+  color: #ffffff;
+  padding: 8px 14px;
+}
+
+.btn-primary:hover {
+  background: var(--primary-hover);
+}
+
+.btn-primary:active {
+  background: var(--primary-active);
+}
+
+.add-form {
+  display: flex;
+  gap: 8px;
+}
+
+input[type="text"] {
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+}
+
+.add-form input[type="text"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.calendar-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px;
+}
+
+.calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.calendar-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.calendar-month-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  text-transform: capitalize;
+}
+
+.calendar-days {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.day-card {
+  flex: 0 0 auto;
+  min-width: 68px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  cursor: pointer;
+}
+
+.day-card:hover {
+  background: var(--surface-hover);
+  border-color: var(--border);
+}
+
+.day-card.today {
+  border-color: var(--primary);
+  background: var(--link-bg);
+}
+
+.day-card.selected {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.day-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.day-card.today .day-title {
+  color: var(--link-text);
+}
+
+.day-card.selected .day-title {
+  color: #ffffff;
+}
+
+.table-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-x: auto;
+}
+
+.skills-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.skills-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-hover);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.skills-table thead th:first-child {
+  width: 36%;
+}
+
+.skills-table thead th:not(:first-child) {
+  width: 16%;
+  text-align: center;
+}
+
+.skills-table tbody td:not(:first-child) {
+  text-align: center;
+}
+
+.skills-table tbody tr {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.skills-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.skills-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.skills-table td {
+  padding: 8px 10px;
+  vertical-align: middle;
+}
+
+.skill-cell-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.skill-name-btn {
+  width: 100%;
+  text-align: left;
+  padding: 4px 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-name-btn:hover {
+  background: var(--surface-hover);
+}
+
+.skill-name-btn.active {
+  background: var(--link-bg);
+  color: var(--link-text);
+}
+
+.skill-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.skill-edit-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px !important;
+  font-size: 13px;
+}
+
+.skill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-action {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  background: var(--surface-hover);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.btn-action:hover {
+  background: #e2e8f0;
+}
+
+.btn-action-danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border-color: #fecaca;
+}
+
+.btn-action-danger:hover {
+  background: #fee2e2;
+}
+
+.btn-action-confirm-danger {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: var(--danger);
+}
+
+.btn-action-confirm-danger:hover {
+  background: #b91c1c;
+}
+
+.confirm-delete-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.icon-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.icon-btn.danger:hover {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.icon-btn.confirm {
+  color: var(--success);
+}
+
+.icon-btn.confirm:hover {
+  background: var(--success-bg);
+}
+
+.platform-cell-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.cell-last-date {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.platform-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--link-bg);
+  border: 1px solid var(--link-border);
+  color: var(--link-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.platform-link:hover {
+  background: var(--link-hover-bg);
+  border-color: #93c5fd;
+}
+
+.empty-state {
+  text-align: center;
+  color: var(--text-muted);
+  padding: 28px 12px;
+  font-size: 13px;
+}
+
+.status-msg {
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.status-msg.success {
+  background: var(--success-bg);
+  color: var(--success);
+  border: 1px solid #bbf7d0;
+}
+
+.status-msg.error {
+  background: var(--danger-bg);
+  color: var(--danger);
+  border: 1px solid #fecaca;
+}
+
+.status-msg.info {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}

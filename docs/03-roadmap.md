@@ -1,0 +1,23 @@
+# Feuille de route (Roadmap)
+
+## État actuel : v1.1.0
+
+- [x] Extension Chrome Manifest V3 (`manifest.json`)
+- [x] Ouverture dans un nouvel onglet au clic sur l'icône (`background.js`)
+- [x] Interface tableau 5 colonnes (`Skills`, `ln jobs`, `ln posts`, `remotely`, `twitter`) avec texte cliquable `lien` (`popup.html`, `popup.css`, `popup.js`)
+- [x] Ligne de cartes calendrier cliquables des jours du mois au-dessus du tableau avec bouton `Aujourd'hui` et affichage permanent de tous les skills (`popup.html`, `popup.css`, `popup.js`)
+- [x] Affichage de la date relative + heure de dernière postulation dans chaque cellule du tableau (`popup.css`, `popup.js`)
+- [x] Gestion CRUD (ajouter, modifier/supprimer au clic sur le skill avec confirmation de suppression) et persistance `chrome.storage.local` (`popup.js`)
+- [x] Liens cliquables par skill (`ln jobs`, `ln posts`, `remotely`, `twitter`)
+- [x] Détection et base locale sans doublon des offres LinkedIn consultées, avec colonne `Rôle` (titre réel de l'offre) et bouton `Base d'offres (N)` (`manifest.json`, `background.js`, `popup.html`, `popup.css`, `popup.js`)
+- [x] Génération des icônes (`icons/icon16.png`, `icon48.png`, `icon128.png`)
+- [x] Hiérarchie documentaire multi-dev / multi-IA sans conflit
+
+## À faire / À vérifier
+
+- [ ] Tester l'extension chargée dans Chrome (`chrome://extensions`) : ajout, modification, suppression, ouverture des 4 liens et vérification de l'affichage automatique de l'offre LinkedIn détectée.
+
+## Idées d'évolutions futures (backlog)
+
+- [ ] Export / import JSON de la liste de skills (sauvegarde manuelle).
+- [ ] Synchronisation optionnelle via `chrome.storage.sync`.
