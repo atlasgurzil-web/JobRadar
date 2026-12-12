@@ -10,6 +10,7 @@
 - [x] Gestion CRUD (ajouter, modifier/supprimer au clic sur le skill avec confirmation de suppression) et persistance `chrome.storage.local` (`popup.js`)
 - [x] Liens cliquables par skill (`ln jobs`, `ln posts`, `remotely`, `twitter`)
 - [x] Détection et base locale sans doublon des offres LinkedIn consultées, avec colonne `Rôle` (titre réel de l'offre) et bouton `Base d'offres (N)` (`manifest.json`, `background.js`, `popup.html`, `popup.css`, `popup.js`)
+- [x] Allègement stockage et UI sans risque (URLs canoniques, suppression de `last_linkedin_job`, purge `day_clicks` 180 j, pagination `Base d'offres` par 50 et mises à jour DOM ciblées) (`background.js`, `popup.html`, `popup.css`, `popup.js`)
 - [x] Génération des icônes (`icons/icon16.png`, `icon48.png`, `icon128.png`)
 - [x] Hiérarchie documentaire multi-dev / multi-IA sans conflit
 

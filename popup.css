@@ -126,6 +126,10 @@ body {
   white-space: nowrap;
 }
 
+.jobs-load-more-btn {
+  align-self: center;
+}
+
 button {
   font-family: inherit;
   font-size: 13px;

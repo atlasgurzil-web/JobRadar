@@ -6,6 +6,9 @@ const STORAGE_KEYS = {
   LINKEDIN_JOBS: "linkedin_jobs"
 };
 
+const JOBS_DB_PAGE_SIZE = 50;
+const MAX_DAY_CLICKS_DAYS = 180;
+
 const WEEKDAY_FORMATTER = new Intl.DateTimeFormat("fr-FR", { weekday: "short" });
 const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat("fr-FR", {
   month: "long",
@@ -79,10 +82,12 @@ let cellClicks = {};
 let dayClicks = {};
 let linkedinJobs = [];
 let isJobsDbOpen = false;
+let visibleJobsCount = JOBS_DB_PAGE_SIZE;
 let activeSkillId = null;
 let editingId = null;
 let confirmDeleteId = null;
 let statusTimer = null;
+let renderedCalendarMonthKey = "";
 const initialDate = new Date();
 let calendarYear = initialDate.getFullYear();
 let calendarMonth = initialDate.getMonth();
@@ -96,6 +101,7 @@ const elements = {
   jobsDbTitle: document.getElementById("jobs-db-title"),
   jobsDbTbody: document.getElementById("jobs-db-tbody"),
   jobsDbEmpty: document.getElementById("jobs-db-empty"),
+  loadMoreJobsBtn: document.getElementById("load-more-jobs-btn"),
   addForm: document.getElementById("add-form"),
   newSkillInput: document.getElementById("new-skill-input"),
   prevMonthBtn: document.getElementById("prev-month-btn"),
@@ -153,6 +159,27 @@ function getCellTimestampForDay(skillId, platformLabel, dayKey) {
   return null;
 }
 
+function pruneOldDayClicks(now) {
+  const keys = Object.keys(dayClicks);
+  if (keys.length <= MAX_DAY_CLICKS_DAYS) return false;
+
+  const cutoffDate = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - MAX_DAY_CLICKS_DAYS
+  );
+  const cutoffKey = toDateKey(cutoffDate);
+  let removed = false;
+
+  for (const dayKey of keys) {
+    if (dayKey < cutoffKey) {
+      delete dayClicks[dayKey];
+      removed = true;
+    }
+  }
+  return removed;
+}
+
 async function recordApplication(skillId, platformLabel, dateEl) {
   const now = new Date();
   const ts = now.getTime();
@@ -174,11 +201,17 @@ async function recordApplication(skillId, platformLabel, dateEl) {
   });
 
   if (selectedDayKey !== todayKey) {
+    const targetMonthKey = `${now.getFullYear()}-${now.getMonth()}`;
     calendarYear = now.getFullYear();
     calendarMonth = now.getMonth();
     selectedDayKey = todayKey;
-    renderCalendar(true);
-    render();
+
+    if (renderedCalendarMonthKey !== targetMonthKey) {
+      renderCalendar(true);
+    } else {
+      syncCalendarSelection(true);
+    }
+    updateAllPlatformDates();
   }
 }
 
@@ -205,13 +238,41 @@ function formatRelativeWithTime(timestampMs, now = new Date()) {
   return `${String(target.getDate()).padStart(2, "0")}/${String(target.getMonth() + 1).padStart(2, "0")} ${timeStr}`;
 }
 
+function syncCalendarSelection(scrollToToday = false) {
+  let todayCard = null;
+  for (const card of elements.calendarDays.children) {
+    const isSelected = card.dataset.dateKey === selectedDayKey;
+    card.classList.toggle("selected", isSelected);
+    card.setAttribute("aria-pressed", String(isSelected));
+    if (card.classList.contains("today")) {
+      todayCard = card;
+    }
+  }
+
+  if (scrollToToday && todayCard) {
+    requestAnimationFrame(() => {
+      const container = elements.calendarDays;
+      const targetLeft =
+        todayCard.offsetLeft - (container.clientWidth - todayCard.offsetWidth) / 2;
+      container.scrollLeft = Math.max(0, targetLeft);
+    });
+  }
+}
+
 function selectDay(dateKey) {
+  if (selectedDayKey === dateKey) return;
   selectedDayKey = dateKey;
-  renderCalendar(false);
-  render();
+  syncCalendarSelection(false);
+  updateAllPlatformDates();
 }
 
 function renderCalendar(scrollToToday = true) {
+  const monthKey = `${calendarYear}-${calendarMonth}`;
+  if (renderedCalendarMonthKey === monthKey && elements.calendarDays.children.length > 0) {
+    syncCalendarSelection(scrollToToday);
+    return;
+  }
+
   const now = new Date();
   const isCurrentMonth =
     calendarYear === now.getFullYear() && calendarMonth === now.getMonth();
@@ -219,6 +280,7 @@ function renderCalendar(scrollToToday = true) {
   const monthDate = new Date(calendarYear, calendarMonth, 1);
   const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0).getDate();
 
+  renderedCalendarMonthKey = monthKey;
   elements.calendarMonthLabel.textContent = MONTH_YEAR_FORMATTER.format(monthDate);
   elements.calendarDays.innerHTML = "";
 
@@ -233,6 +295,7 @@ function renderCalendar(scrollToToday = true) {
     const card = document.createElement("button");
     card.type = "button";
     card.className = "day-card";
+    card.dataset.dateKey = dateKey;
     if (isCurrentMonth && day === todayDay) {
       card.classList.add("today");
       todayCard = card;
@@ -242,7 +305,6 @@ function renderCalendar(scrollToToday = true) {
     }
     card.setAttribute("aria-pressed", String(selectedDayKey === dateKey));
     card.title = FULL_DATE_FORMATTER.format(date);
-    card.addEventListener("click", () => selectDay(dateKey));
 
     const titleEl = document.createElement("span");
     titleEl.className = "day-title";
@@ -276,8 +338,9 @@ function goToToday() {
   calendarYear = now.getFullYear();
   calendarMonth = now.getMonth();
   selectedDayKey = toDateKey(now);
+  renderedCalendarMonthKey = "";
   renderCalendar(true);
-  render();
+  updateAllPlatformDates();
 }
 
 function updateJobsDbButton() {
@@ -285,6 +348,7 @@ function updateJobsDbButton() {
 }
 
 function openJobsDb() {
+  visibleJobsCount = JOBS_DB_PAGE_SIZE;
   isJobsDbOpen = true;
   elements.skillsView.hidden = true;
   elements.jobsDbView.hidden = false;
@@ -297,20 +361,27 @@ function closeJobsDb() {
   elements.skillsView.hidden = false;
 }
 
+function showMoreJobs() {
+  visibleJobsCount += JOBS_DB_PAGE_SIZE;
+  renderJobsDbTable();
+}
+
 function renderJobsDbTable() {
   elements.jobsDbTitle.textContent = `Base d'offres LinkedIn (${linkedinJobs.length})`;
   elements.jobsDbTbody.innerHTML = "";
 
   if (linkedinJobs.length === 0) {
     elements.jobsDbEmpty.hidden = false;
+    elements.loadMoreJobsBtn.hidden = true;
     return;
   }
 
   elements.jobsDbEmpty.hidden = true;
   const now = new Date();
+  const visibleJobs = linkedinJobs.slice(0, visibleJobsCount);
   const fragment = document.createDocumentFragment();
 
-  for (const job of linkedinJobs) {
+  for (const job of visibleJobs) {
     const tr = document.createElement("tr");
 
     const titleTd = document.createElement("td");
@@ -340,6 +411,14 @@ function renderJobsDbTable() {
   }
 
   elements.jobsDbTbody.appendChild(fragment);
+
+  const remaining = linkedinJobs.length - visibleJobs.length;
+  if (remaining > 0) {
+    elements.loadMoreJobsBtn.textContent = `Afficher plus (${remaining} restantes)`;
+    elements.loadMoreJobsBtn.hidden = false;
+  } else {
+    elements.loadMoreJobsBtn.hidden = true;
+  }
 }
 
 async function loadState() {
@@ -389,6 +468,9 @@ async function loadState() {
     typeof data[STORAGE_KEYS.DAY_CLICKS] === "object"
   ) {
     dayClicks = data[STORAGE_KEYS.DAY_CLICKS];
+    if (pruneOldDayClicks(new Date())) {
+      await chrome.storage.local.set({ [STORAGE_KEYS.DAY_CLICKS]: dayClicks });
+    }
   }
 
   if (Array.isArray(data[STORAGE_KEYS.LINKEDIN_JOBS])) {
@@ -400,15 +482,27 @@ async function loadState() {
   render();
 }
 
-function createIconButton(symbol, title, className, onClick) {
+function createActionButton(symbolOrLabel, title, className, action, isText = false) {
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = className;
-  btn.textContent = symbol;
-  btn.title = title;
-  btn.setAttribute("aria-label", title);
-  btn.addEventListener("click", onClick);
+  btn.textContent = symbolOrLabel;
+  btn.dataset.action = action;
+  if (!isText) {
+    btn.title = title;
+    btn.setAttribute("aria-label", title);
+  }
   return btn;
+}
+
+function applyDateText(dateEl, lastTs, now) {
+  if (typeof lastTs === "number") {
+    dateEl.textContent = formatRelativeWithTime(lastTs, now);
+    dateEl.title = `Dernière candidature : ${new Date(lastTs).toLocaleString("fr-FR")}`;
+  } else {
+    dateEl.textContent = "—";
+    dateEl.removeAttribute("title");
+  }
 }
 
 function createPlatformCell(platform, encodedSkill, skill, now, todayKey) {
@@ -428,24 +522,160 @@ function createPlatformCell(platform, encodedSkill, skill, now, todayKey) {
   link.rel = "noopener noreferrer";
   link.textContent = "lien";
   link.title = `${platform.title} : ${skill.name}`;
+  link.dataset.platform = platform.label;
   link.setAttribute("aria-label", `${platform.label} - ${skill.name}`);
 
   const dateEl = document.createElement("span");
   dateEl.className = "cell-last-date";
-  if (typeof lastTs === "number") {
-    dateEl.textContent = formatRelativeWithTime(lastTs, now);
-    dateEl.title = `Dernière candidature : ${new Date(lastTs).toLocaleString("fr-FR")}`;
-  } else {
-    dateEl.textContent = "—";
-  }
-
-  link.addEventListener("click", () => {
-    recordApplication(skill.id, platform.label, dateEl);
-  });
+  dateEl.dataset.platform = platform.label;
+  applyDateText(dateEl, lastTs, now);
 
   wrapper.append(link, dateEl);
   td.appendChild(wrapper);
   return td;
+}
+
+function populateSkillCell(cellInner, skill) {
+  cellInner.innerHTML = "";
+
+  if (editingId === skill.id) {
+    const editRow = document.createElement("div");
+    editRow.className = "skill-edit-row";
+
+    const editInput = document.createElement("input");
+    editInput.type = "text";
+    editInput.className = "skill-edit-input";
+    editInput.value = skill.name;
+    editInput.maxLength = 80;
+    editInput.setAttribute("aria-label", "Modifier le skill");
+
+    const actions = document.createElement("div");
+    actions.className = "skill-actions";
+
+    const saveBtn = createActionButton("✓", "Enregistrer", "icon-btn confirm", "save-edit");
+    const cancelBtn = createActionButton("✕", "Annuler", "icon-btn", "cancel-edit");
+
+    actions.append(saveBtn, cancelBtn);
+    editRow.append(editInput, actions);
+    cellInner.appendChild(editRow);
+
+    requestAnimationFrame(() => {
+      editInput.focus();
+      editInput.select();
+    });
+    return;
+  }
+
+  const nameBtn = document.createElement("button");
+  nameBtn.type = "button";
+  nameBtn.className = `skill-name-btn${activeSkillId === skill.id ? " active" : ""}`;
+  nameBtn.textContent = skill.name;
+  nameBtn.title = `${skill.name} (cliquer pour modifier ou supprimer)`;
+  nameBtn.dataset.action = "toggle";
+  nameBtn.setAttribute("aria-expanded", String(activeSkillId === skill.id));
+
+  cellInner.appendChild(nameBtn);
+
+  if (activeSkillId !== skill.id) return;
+
+  const actions = document.createElement("div");
+  actions.className = "skill-actions";
+
+  if (confirmDeleteId === skill.id) {
+    const warnText = document.createElement("span");
+    warnText.className = "confirm-delete-text";
+    warnText.textContent = "Supprimer ?";
+
+    const confirmBtn = createActionButton(
+      "Confirmer",
+      "Confirmer",
+      "btn-action btn-action-confirm-danger",
+      "confirm-delete",
+      true
+    );
+    const cancelBtn = createActionButton("Annuler", "Annuler", "btn-action", "cancel-delete", true);
+
+    actions.append(warnText, confirmBtn, cancelBtn);
+  } else {
+    const editBtn = createActionButton("Modifier", "Modifier", "btn-action", "edit", true);
+    const deleteBtn = createActionButton(
+      "Supprimer",
+      "Supprimer",
+      "btn-action btn-action-danger",
+      "delete",
+      true
+    );
+
+    actions.append(editBtn, deleteBtn);
+  }
+
+  cellInner.appendChild(actions);
+}
+
+function createSkillRow(skill, now, todayKey) {
+  const tr = document.createElement("tr");
+  tr.dataset.id = skill.id;
+
+  const skillCell = document.createElement("td");
+  const cellInner = document.createElement("div");
+  cellInner.className = "skill-cell-inner";
+  populateSkillCell(cellInner, skill);
+  skillCell.appendChild(cellInner);
+  tr.appendChild(skillCell);
+
+  const encodedSkill = encodeURIComponent(skill.name);
+  for (const platform of PLATFORMS) {
+    tr.appendChild(createPlatformCell(platform, encodedSkill, skill, now, todayKey));
+  }
+
+  return tr;
+}
+
+function updateSkillRows(ids, refreshPlatformLinks = false) {
+  const uniqueIds = new Set(ids.filter(Boolean));
+  if (uniqueIds.size === 0) return;
+
+  for (const id of uniqueIds) {
+    const tr = elements.skillsTbody.querySelector(`tr[data-id="${CSS.escape(id)}"]`);
+    const skill = skills.find((s) => s.id === id);
+    if (!tr || !skill) continue;
+
+    const cellInner = tr.querySelector(".skill-cell-inner");
+    if (cellInner) {
+      populateSkillCell(cellInner, skill);
+    }
+
+    if (refreshPlatformLinks) {
+      const encodedSkill = encodeURIComponent(skill.name);
+      for (const link of tr.querySelectorAll(".platform-link")) {
+        const platform = PLATFORMS.find((p) => p.label === link.dataset.platform);
+        if (!platform) continue;
+        link.href = platform.buildUrl(encodedSkill);
+        link.title = `${platform.title} : ${skill.name}`;
+        link.setAttribute("aria-label", `${platform.label} - ${skill.name}`);
+      }
+    }
+  }
+}
+
+function updateAllPlatformDates() {
+  const now = new Date();
+  const todayKey = toDateKey(now);
+  const isToday = selectedDayKey === todayKey;
+
+  for (const tr of elements.skillsTbody.children) {
+    const skillId = tr.dataset.id;
+    if (!skillId) continue;
+
+    for (const dateEl of tr.querySelectorAll(".cell-last-date")) {
+      const platformLabel = dateEl.dataset.platform;
+      if (!platformLabel) continue;
+      const lastTs = isToday
+        ? cellClicks[getCellKey(skillId, platformLabel)]
+        : getCellTimestampForDay(skillId, platformLabel, selectedDayKey);
+      applyDateText(dateEl, lastTs, now);
+    }
+  }
 }
 
 function render() {
@@ -464,104 +694,7 @@ function render() {
   const fragment = document.createDocumentFragment();
 
   for (const skill of skills) {
-    const tr = document.createElement("tr");
-    tr.dataset.id = skill.id;
-
-    const skillCell = document.createElement("td");
-    const cellInner = document.createElement("div");
-    cellInner.className = "skill-cell-inner";
-
-    if (editingId === skill.id) {
-      const editRow = document.createElement("div");
-      editRow.className = "skill-edit-row";
-
-      const editInput = document.createElement("input");
-      editInput.type = "text";
-      editInput.className = "skill-edit-input";
-      editInput.value = skill.name;
-      editInput.maxLength = 80;
-      editInput.setAttribute("aria-label", "Modifier le skill");
-
-      editInput.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commitEdit(skill.id, editInput.value);
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          cancelEdit();
-        }
-      });
-
-      const actions = document.createElement("div");
-      actions.className = "skill-actions";
-
-      const saveBtn = createIconButton("✓", "Enregistrer", "icon-btn confirm", () =>
-        commitEdit(skill.id, editInput.value)
-      );
-      const cancelBtn = createIconButton("✕", "Annuler", "icon-btn", cancelEdit);
-
-      actions.append(saveBtn, cancelBtn);
-      editRow.append(editInput, actions);
-      cellInner.appendChild(editRow);
-
-      requestAnimationFrame(() => {
-        editInput.focus();
-        editInput.select();
-      });
-    } else {
-      const nameBtn = document.createElement("button");
-      nameBtn.type = "button";
-      nameBtn.className = `skill-name-btn${activeSkillId === skill.id ? " active" : ""}`;
-      nameBtn.textContent = skill.name;
-      nameBtn.title = `${skill.name} (cliquer pour modifier ou supprimer)`;
-      nameBtn.setAttribute("aria-expanded", String(activeSkillId === skill.id));
-      nameBtn.addEventListener("click", () => toggleSkillMenu(skill.id));
-
-      cellInner.appendChild(nameBtn);
-
-      if (activeSkillId === skill.id) {
-        const actions = document.createElement("div");
-        actions.className = "skill-actions";
-
-        if (confirmDeleteId === skill.id) {
-          const warnText = document.createElement("span");
-          warnText.className = "confirm-delete-text";
-          warnText.textContent = "Supprimer ?";
-
-          const confirmBtn = createTextButton(
-            "Confirmer",
-            "btn-action btn-action-confirm-danger",
-            () => deleteSkill(skill.id)
-          );
-          const cancelBtn = createTextButton("Annuler", "btn-action", cancelDelete);
-
-          actions.append(warnText, confirmBtn, cancelBtn);
-        } else {
-          const editBtn = createTextButton("Modifier", "btn-action", () =>
-            startEdit(skill.id)
-          );
-          const deleteBtn = createTextButton(
-            "Supprimer",
-            "btn-action btn-action-danger",
-            () => requestDelete(skill.id)
-          );
-
-          actions.append(editBtn, deleteBtn);
-        }
-
-        cellInner.appendChild(actions);
-      }
-    }
-
-    skillCell.appendChild(cellInner);
-    tr.appendChild(skillCell);
-
-    const encodedSkill = encodeURIComponent(skill.name);
-    for (const platform of PLATFORMS) {
-      tr.appendChild(createPlatformCell(platform, encodedSkill, skill, now, todayKey));
-    }
-
-    fragment.appendChild(tr);
+    fragment.appendChild(createSkillRow(skill, now, todayKey));
   }
 
   elements.skillsTbody.appendChild(fragment);
@@ -592,42 +725,37 @@ async function addSkill(rawName) {
   showStatus(`"${trimmed}" ajouté.`, "success");
 }
 
-function createTextButton(label, className, onClick) {
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = className;
-  btn.textContent = label;
-  btn.addEventListener("click", onClick);
-  return btn;
-}
-
 function toggleSkillMenu(id) {
+  const affected = [activeSkillId, editingId, id];
   activeSkillId = activeSkillId === id ? null : id;
   confirmDeleteId = null;
   editingId = null;
-  render();
+  updateSkillRows(affected);
 }
 
 function startEdit(id) {
+  const affected = [activeSkillId, editingId, id];
   editingId = id;
   activeSkillId = null;
   confirmDeleteId = null;
-  render();
+  updateSkillRows(affected);
 }
 
 function cancelEdit() {
+  const affected = [editingId];
   editingId = null;
-  render();
+  updateSkillRows(affected);
 }
 
 function requestDelete(id) {
   confirmDeleteId = id;
-  render();
+  updateSkillRows([id]);
 }
 
 function cancelDelete() {
+  const affected = [confirmDeleteId];
   confirmDeleteId = null;
-  render();
+  updateSkillRows(affected);
 }
 
 async function commitEdit(id, rawValue) {
@@ -648,21 +776,15 @@ async function commitEdit(id, rawValue) {
     showStatus("Skill modifié.", "success");
   }
   editingId = null;
-  render();
+  updateSkillRows([id], true);
 }
 
 async function deleteSkill(id) {
   const removed = skills.find((s) => s.id === id);
   skills = skills.filter((s) => s.id !== id);
-  if (activeSkillId === id) {
-    activeSkillId = null;
-  }
-  if (editingId === id) {
-    editingId = null;
-  }
-  if (confirmDeleteId === id) {
-    confirmDeleteId = null;
-  }
+  if (activeSkillId === id) activeSkillId = null;
+  if (editingId === id) editingId = null;
+  if (confirmDeleteId === id) confirmDeleteId = null;
 
   const prefix = `${id}::`;
   let cleanedClicks = false;
@@ -707,11 +829,76 @@ elements.addForm.addEventListener("submit", (event) => {
   addSkill(elements.newSkillInput.value);
 });
 
+elements.calendarDays.addEventListener("click", (event) => {
+  const card = event.target.closest(".day-card");
+  if (!card?.dataset.dateKey) return;
+  selectDay(card.dataset.dateKey);
+});
+
+elements.skillsTbody.addEventListener("click", (event) => {
+  const link = event.target.closest(".platform-link");
+  if (link) {
+    const tr = link.closest("tr[data-id]");
+    const dateEl = link.parentElement?.querySelector(".cell-last-date");
+    if (tr?.dataset.id && link.dataset.platform && dateEl) {
+      recordApplication(tr.dataset.id, link.dataset.platform, dateEl);
+    }
+    return;
+  }
+
+  const btn = event.target.closest("button[data-action]");
+  if (!btn) return;
+  const tr = btn.closest("tr[data-id]");
+  const skillId = tr?.dataset.id;
+  if (!skillId) return;
+
+  switch (btn.dataset.action) {
+    case "toggle":
+      toggleSkillMenu(skillId);
+      break;
+    case "edit":
+      startEdit(skillId);
+      break;
+    case "delete":
+      requestDelete(skillId);
+      break;
+    case "confirm-delete":
+      deleteSkill(skillId);
+      break;
+    case "cancel-delete":
+      cancelDelete();
+      break;
+    case "save-edit": {
+      const input = tr.querySelector(".skill-edit-input");
+      if (input) commitEdit(skillId, input.value);
+      break;
+    }
+    case "cancel-edit":
+      cancelEdit();
+      break;
+  }
+});
+
+elements.skillsTbody.addEventListener("keydown", (event) => {
+  if (!event.target.classList.contains("skill-edit-input")) return;
+  const tr = event.target.closest("tr[data-id]");
+  if (!tr?.dataset.id) return;
+
+  if (event.key === "Enter") {
+    event.preventDefault();
+    commitEdit(tr.dataset.id, event.target.value);
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    cancelEdit();
+  }
+});
+
 elements.prevMonthBtn.addEventListener("click", () => changeMonth(-1));
 elements.nextMonthBtn.addEventListener("click", () => changeMonth(1));
 elements.todayBtn.addEventListener("click", goToToday);
 elements.openJobsDbBtn.addEventListener("click", openJobsDb);
 elements.backToSkillsBtn.addEventListener("click", closeJobsDb);
+elements.loadMoreJobsBtn.addEventListener("click", showMoreJobs);
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;

@@ -1,7 +1,7 @@
-const LAST_LINKEDIN_JOB_STORAGE_KEY = "last_linkedin_job";
 const LINKEDIN_JOBS_STORAGE_KEY = "linkedin_jobs";
 const MAX_STORED_JOBS = 500;
 const DETECTION_DELAY_MS = 250;
+const REVISIT_COOLDOWN_MS = 60000;
 
 const pendingTimersByTab = new Map();
 const inFlightJobByTab = new Map();
@@ -34,6 +34,19 @@ function extractLinkedInJobId(rawUrl) {
     return viewMatch ? viewMatch[1] : null;
   } catch {
     return null;
+  }
+}
+
+function buildCanonicalJobUrl(jobId, rawUrl) {
+  if (jobId && /^\d+$/.test(jobId)) {
+    return `https://www.linkedin.com/jobs/view/${jobId}/`;
+  }
+  if (!rawUrl) return "";
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return "";
   }
 }
 
@@ -214,18 +227,29 @@ function enqueueJobSave(jobId, jobInfo) {
       : [];
 
     const now = Date.now();
+    const canonicalUrl = buildCanonicalJobUrl(jobId, jobInfo.url);
     const existingIndex = list.findIndex((item) => item.jobId === jobId);
-    let entry;
-    let alreadyConsulted = false;
 
+    if (existingIndex === 0) {
+      const prev = list[0];
+      const hasNewTitle = Boolean(jobInfo.title && !prev.title);
+      const hasNewCompany = Boolean(jobInfo.company && !prev.company);
+      const needsUrlCleanup = Boolean(canonicalUrl && prev.url !== canonicalUrl);
+      const isRecentRevisit = now - (prev.lastSeenAt || 0) < REVISIT_COOLDOWN_MS;
+
+      if (isRecentRevisit && !hasNewTitle && !hasNewCompany && !needsUrlCleanup) {
+        return;
+      }
+    }
+
+    let entry;
     if (existingIndex !== -1) {
       const prev = list[existingIndex];
-      alreadyConsulted = true;
       entry = {
         jobId,
         title: jobInfo.title || prev.title || "",
         company: jobInfo.company || prev.company || "",
-        url: jobInfo.url || prev.url || "",
+        url: canonicalUrl || prev.url || "",
         firstSeenAt: prev.firstSeenAt || prev.detectedAt || now,
         lastSeenAt: now,
         visitCount: (prev.visitCount || 1) + 1
@@ -236,7 +260,7 @@ function enqueueJobSave(jobId, jobInfo) {
         jobId,
         title: jobInfo.title,
         company: jobInfo.company,
-        url: jobInfo.url,
+        url: canonicalUrl,
         firstSeenAt: now,
         lastSeenAt: now,
         visitCount: 1
@@ -248,14 +272,8 @@ function enqueueJobSave(jobId, jobInfo) {
       list.length = MAX_STORED_JOBS;
     }
 
-    const currentPayload = {
-      ...entry,
-      alreadyConsulted
-    };
-
     await chrome.storage.local.set({
-      [LINKEDIN_JOBS_STORAGE_KEY]: list,
-      [LAST_LINKEDIN_JOB_STORAGE_KEY]: currentPayload
+      [LINKEDIN_JOBS_STORAGE_KEY]: list
     });
   });
 
