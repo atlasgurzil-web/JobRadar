@@ -16,7 +16,8 @@
 
 ## À faire / À vérifier
 
-- [ ] Tester l'extension chargée dans Chrome (`chrome://extensions`) : ajout, modification, suppression, ouverture des 4 liens et vérification de l'affichage automatique de l'offre LinkedIn détectée.
+- [x] Vérifier dans Chrome (`chrome://extensions`) la détection LinkedIn et la `Base d'offres` (validé par l'utilisateur sur `perf/safe-storage-and-ui`, fusionné dans `main`).
+- [ ] Vérifier en direct dans Chrome (`chrome://extensions`) le CRUD complet des skills, le calendrier et l'ouverture des 4 liens sur cette version.
 
 ## Idées d'évolutions futures (backlog)
 

@@ -41,7 +41,7 @@ Clés définies dans `STORAGE_KEYS` ([popup.js](../popup.js)) :
 - **Calendrier (`popup.js`)** : `renderCalendar()` affiche les jours du mois sélectionné (`<` / `>` via `changeMonth()`, et bouton rapide `Aujourd'hui` via `goToToday()`), avec aujourd'hui sélectionné par défaut (`selectedDayKey`). Cliquer sur un jour appelle `selectDay()`, qui bascule la sélection en place (`syncCalendarSelection()`) et rafraîchit uniquement les dates affichées (`updateAllPlatformDates()`).
 - **Suivi par cellule (`popup.js`)** : au clic sur un `lien`, `recordApplication()` enregistre l'horodatage dans `cell_clicks` et `day_clicks`, et `formatRelativeWithTime()` affiche la date relative avec l'heure (`Auj. HH:MM`, `Hier HH:MM`, `Il y a Xj HH:MM`) dans la cellule du tableau.
 - **CRUD (`popup.js`)** : `addSkill()`, `toggleSkillMenu()` (affiche **Modifier** / **Supprimer** au clic sur le skill), `startEdit()` / `commitEdit()`, `requestDelete()` / `deleteSkill()` (avec confirmation obligatoire avant suppression), mis à jour de façon ciblée sur la ligne concernée (`updateSkillRows()`) avec délégation d'événements et persistés via `saveSkills()`.
-- **Liens plateformes** : `createPlatformCell(platform, encodedSkill, skill, now)` génère une cellule `<td>` par plateforme (`PLATFORMS`), contenant le lien cliquable `lien` et la date relative de la dernière postulation sur cette cellule :
+- **Liens plateformes** : `createPlatformCell(platform, encodedSkill, skill, now, todayKey)` génère une cellule `<td>` par plateforme (`PLATFORMS`), contenant le lien cliquable `lien` et la date relative de la dernière postulation sur cette cellule :
   - `ln jobs` (LinkedIn Jobs)
   - `ln posts` (LinkedIn Posts)
   - `remotely` (We Work Remotely)
