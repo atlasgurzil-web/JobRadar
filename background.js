@@ -1,7 +1,15 @@
-const LAST_LINKEDIN_JOB_STORAGE_KEY = "last_linkedin_job";
 const LINKEDIN_JOBS_STORAGE_KEY = "linkedin_jobs";
 const MAX_STORED_JOBS = 500;
 const DETECTION_DELAY_MS = 250;
+const REVISIT_COOLDOWN_MS = 60000;
+const SAME_PAGE_DEDUP_MS = 5000;
+
+const LINKEDIN_JOBS_URL_FILTER = {
+  url: [
+    { hostEquals: "linkedin.com", pathPrefix: "/jobs" },
+    { hostSuffix: ".linkedin.com", pathPrefix: "/jobs" }
+  ]
+};
 
 const pendingTimersByTab = new Map();
 const inFlightJobByTab = new Map();
@@ -37,6 +45,19 @@ function extractLinkedInJobId(rawUrl) {
   }
 }
 
+function buildCanonicalJobUrl(jobId, rawUrl) {
+  if (jobId && /^\d+$/.test(jobId)) {
+    return `https://www.linkedin.com/jobs/view/${jobId}/`;
+  }
+  if (!rawUrl) return "";
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return "";
+  }
+}
+
 function clearPendingTimer(tabId) {
   const timerId = pendingTimersByTab.get(tabId);
   if (timerId !== undefined) {
@@ -45,32 +66,53 @@ function clearPendingTimer(tabId) {
   }
 }
 
+function resetTabTracking(tabId) {
+  clearPendingTimer(tabId);
+  inFlightJobByTab.delete(tabId);
+  completedJobByTab.delete(tabId);
+}
+
+/**
+ * Injected on-demand into a LinkedIn Jobs tab to read title and company
+ * for expectedJobId without keeping a persistent content script or observer.
+ */
 async function extractJobFromLinkedInPage(expectedJobId) {
-  const TITLE_SELECTORS = [
+  const DETAIL_ROOT_SELECTORS =
+    ".scaffold-layout__detail, .jobs-search__job-details--container, .job-view-layout, main";
+  const TOP_CARD_SELECTORS =
+    ".job-details-jobs-unified-top-card__container--two-pane, .job-details-jobs-unified-top-card, .jobs-unified-top-card, .top-card-layout";
+
+  const FAST_TITLE_SELECTORS = [
     ".job-details-jobs-unified-top-card__job-title h1",
     ".job-details-jobs-unified-top-card__job-title",
     ".jobs-unified-top-card__job-title h1",
     ".jobs-unified-top-card__job-title",
     "h2.top-card-layout__title",
     "h1.topcard__title",
-    '[class*="job-details-jobs-unified-top-card"] h1',
-    '[class*="job-title"] h1',
-    '[class*="job-title"]',
     ".scaffold-layout__detail h1",
     ".scaffold-layout__detail h2"
   ];
 
-  const COMPANY_SELECTORS = [
+  const FAST_COMPANY_SELECTORS = [
     ".job-details-jobs-unified-top-card__company-name a",
     ".job-details-jobs-unified-top-card__company-name",
     ".jobs-unified-top-card__company-name a",
     ".jobs-unified-top-card__company-name",
     "a.topcard__org-name-link",
     ".topcard__flavor--black-link",
+    '.scaffold-layout__detail a[href*="/company/"]'
+  ];
+
+  const FALLBACK_TITLE_SELECTORS = [
+    '[class*="job-details-jobs-unified-top-card"] h1',
+    '[class*="job-title"] h1',
+    '[class*="job-title"]'
+  ];
+
+  const FALLBACK_COMPANY_SELECTORS = [
     '[class*="job-details-jobs-unified-top-card"] a[href*="/company/"]',
     '[class*="company-name"] a',
-    '[class*="company-name"]',
-    '.scaffold-layout__detail a[href*="/company/"]'
+    '[class*="company-name"]'
   ];
 
   const readFirstText = (root, selectors) => {
@@ -98,11 +140,10 @@ async function extractJobFromLinkedInPage(expectedJobId) {
     }
   };
 
-  const getRenderedDetailJobId = () => {
-    const link = document.querySelector(
+  const getRenderedDetailJobId = (root) => {
+    const link = (root || document).querySelector(
       '.job-details-jobs-unified-top-card__job-title a[href*="/jobs/view/"], ' +
-        '.jobs-unified-top-card__job-title a[href*="/jobs/view/"], ' +
-        '[class*="job-title"] a[href*="/jobs/view/"]'
+        '.jobs-unified-top-card__job-title a[href*="/jobs/view/"]'
     );
     const href = link?.getAttribute("href");
     if (!href) return null;
@@ -150,34 +191,43 @@ async function extractJobFromLinkedInPage(expectedJobId) {
     return { title: cleaned, company: "" };
   };
 
-  const MAX_ATTEMPTS = 8;
-  const RETRY_DELAY_MS = 350;
+  const RETRY_DELAYS_MS = [300, 500, 800, 1100];
+  let cachedCardInfo = null;
 
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
     if (getCurrentPageJobId() !== expectedJobId) {
       return { stale: true };
     }
 
-    const detailJobId = getRenderedDetailJobId();
+    const detailRoot = document.querySelector(DETAIL_ROOT_SELECTORS) || document;
+    const topCard = detailRoot.querySelector(TOP_CARD_SELECTORS) || detailRoot;
+    const detailJobId = getRenderedDetailJobId(topCard);
     const isDetailSynced = !detailJobId || detailJobId === expectedJobId;
 
-    const detailTitle = isDetailSynced ? readFirstText(document, TITLE_SELECTORS) : "";
-    const detailCompany = isDetailSynced ? readFirstText(document, COMPANY_SELECTORS) : "";
-    const cardInfo = readFromJobCard(expectedJobId);
+    const detailTitle = isDetailSynced
+      ? readFirstText(topCard, FAST_TITLE_SELECTORS)
+      : "";
+    const detailCompany = isDetailSynced
+      ? readFirstText(topCard, FAST_COMPANY_SELECTORS)
+      : "";
 
-    const title = detailTitle || cardInfo.title;
-    const company = detailCompany || cardInfo.company;
+    if (!cachedCardInfo || !cachedCardInfo.title || !cachedCardInfo.company) {
+      cachedCardInfo = readFromJobCard(expectedJobId);
+    }
+
+    const title = detailTitle || cachedCardInfo.title;
+    const company = detailCompany || cachedCardInfo.company;
 
     if (title && company) {
-      return { title, company, url: window.location.href };
+      return { title, company };
     }
 
-    if (title && attempt >= 2) {
-      return { title, company, url: window.location.href };
+    if (title && attempt >= 1) {
+      return { title, company };
     }
 
-    if (attempt < MAX_ATTEMPTS - 1) {
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    if (attempt < RETRY_DELAYS_MS.length) {
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
     }
   }
 
@@ -185,9 +235,18 @@ async function extractJobFromLinkedInPage(expectedJobId) {
     return { stale: true };
   }
 
-  const cardFallback = readFromJobCard(expectedJobId);
-  let fallbackTitle = readFirstText(document, TITLE_SELECTORS) || cardFallback.title;
-  let fallbackCompany = readFirstText(document, COMPANY_SELECTORS) || cardFallback.company;
+  const detailRoot = document.querySelector(DETAIL_ROOT_SELECTORS) || document;
+  const topCard = detailRoot.querySelector(TOP_CARD_SELECTORS) || detailRoot;
+  const cardFallback = cachedCardInfo || readFromJobCard(expectedJobId);
+
+  let fallbackTitle =
+    readFirstText(topCard, FAST_TITLE_SELECTORS) ||
+    readFirstText(detailRoot, FALLBACK_TITLE_SELECTORS) ||
+    cardFallback.title;
+  let fallbackCompany =
+    readFirstText(topCard, FAST_COMPANY_SELECTORS) ||
+    readFirstText(detailRoot, FALLBACK_COMPANY_SELECTORS) ||
+    cardFallback.company;
 
   if (!fallbackTitle || !fallbackCompany) {
     const fromDocTitle = readFromDocumentTitle();
@@ -201,8 +260,7 @@ async function extractJobFromLinkedInPage(expectedJobId) {
 
   return {
     title: fallbackTitle,
-    company: fallbackCompany,
-    url: window.location.href
+    company: fallbackCompany
   };
 }
 
@@ -214,18 +272,29 @@ function enqueueJobSave(jobId, jobInfo) {
       : [];
 
     const now = Date.now();
+    const canonicalUrl = buildCanonicalJobUrl(jobId, jobInfo.url);
     const existingIndex = list.findIndex((item) => item.jobId === jobId);
-    let entry;
-    let alreadyConsulted = false;
 
+    if (existingIndex === 0) {
+      const prev = list[0];
+      const hasNewTitle = Boolean(jobInfo.title && !prev.title);
+      const hasNewCompany = Boolean(jobInfo.company && !prev.company);
+      const needsUrlCleanup = Boolean(canonicalUrl && prev.url !== canonicalUrl);
+      const isRecentRevisit = now - (prev.lastSeenAt || 0) < REVISIT_COOLDOWN_MS;
+
+      if (isRecentRevisit && !hasNewTitle && !hasNewCompany && !needsUrlCleanup) {
+        return;
+      }
+    }
+
+    let entry;
     if (existingIndex !== -1) {
       const prev = list[existingIndex];
-      alreadyConsulted = true;
       entry = {
         jobId,
         title: jobInfo.title || prev.title || "",
         company: jobInfo.company || prev.company || "",
-        url: jobInfo.url || prev.url || "",
+        url: canonicalUrl || prev.url || "",
         firstSeenAt: prev.firstSeenAt || prev.detectedAt || now,
         lastSeenAt: now,
         visitCount: (prev.visitCount || 1) + 1
@@ -236,7 +305,7 @@ function enqueueJobSave(jobId, jobInfo) {
         jobId,
         title: jobInfo.title,
         company: jobInfo.company,
-        url: jobInfo.url,
+        url: canonicalUrl,
         firstSeenAt: now,
         lastSeenAt: now,
         visitCount: 1
@@ -248,14 +317,8 @@ function enqueueJobSave(jobId, jobInfo) {
       list.length = MAX_STORED_JOBS;
     }
 
-    const currentPayload = {
-      ...entry,
-      alreadyConsulted
-    };
-
     await chrome.storage.local.set({
-      [LINKEDIN_JOBS_STORAGE_KEY]: list,
-      [LAST_LINKEDIN_JOB_STORAGE_KEY]: currentPayload
+      [LINKEDIN_JOBS_STORAGE_KEY]: list
     });
   });
 
@@ -281,8 +344,11 @@ async function detectAndStoreJob(tabId, expectedJobId) {
       return;
     }
 
-    await enqueueJobSave(expectedJobId, jobInfo);
-    completedJobByTab.set(tabId, expectedJobId);
+    await enqueueJobSave(expectedJobId, {
+      ...jobInfo,
+      url: tab.url
+    });
+    completedJobByTab.set(tabId, { jobId: expectedJobId, at: Date.now() });
   } catch (error) {
     console.warn("[Skills Manager] Détection LinkedIn ignorée :", error?.message || error);
   } finally {
@@ -292,12 +358,16 @@ async function detectAndStoreJob(tabId, expectedJobId) {
   }
 }
 
-function scheduleDetection(tabId, jobId) {
-  if (
-    completedJobByTab.get(tabId) === jobId ||
-    inFlightJobByTab.get(tabId) === jobId
-  ) {
+function scheduleDetection(tabId, jobId, allowRefresh = false) {
+  if (inFlightJobByTab.get(tabId) === jobId) {
     return;
+  }
+
+  const completed = completedJobByTab.get(tabId);
+  if (completed && completed.jobId === jobId) {
+    if (!allowRefresh || Date.now() - completed.at < SAME_PAGE_DEDUP_MS) {
+      return;
+    }
   }
 
   clearPendingTimer(tabId);
@@ -324,50 +394,33 @@ async function detectExistingLinkedInTab() {
   }
 }
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.status === "loading" && !changeInfo.url) {
-    completedJobByTab.delete(tabId);
-    return;
-  }
+function handleLinkedInNavigation(details, allowRefresh) {
+  if (details.frameId !== 0) return;
 
-  if (!changeInfo.url && changeInfo.status !== "complete") {
-    return;
-  }
-
-  const currentUrl = changeInfo.url || tab?.url;
-  const jobId = extractLinkedInJobId(currentUrl);
-
+  const jobId = extractLinkedInJobId(details.url);
   if (!jobId) {
-    clearPendingTimer(tabId);
-    inFlightJobByTab.delete(tabId);
-    completedJobByTab.delete(tabId);
+    resetTabTracking(details.tabId);
     return;
   }
 
-  if (changeInfo.url && completedJobByTab.get(tabId) !== jobId) {
-    completedJobByTab.delete(tabId);
+  if (completedJobByTab.get(details.tabId)?.jobId !== jobId) {
+    completedJobByTab.delete(details.tabId);
   }
 
-  scheduleDetection(tabId, jobId);
-});
+  scheduleDetection(details.tabId, jobId, allowRefresh);
+}
 
-chrome.tabs.onActivated.addListener(async ({ tabId }) => {
-  try {
-    const tab = await chrome.tabs.get(tabId);
-    const jobId = extractLinkedInJobId(tab?.url);
-    if (jobId) {
-      scheduleDetection(tabId, jobId);
-    }
-  } catch {
-    // Ignore si l'onglet n'est plus disponible
-  }
-});
+chrome.webNavigation.onCompleted.addListener(
+  (details) => handleLinkedInNavigation(details, true),
+  LINKEDIN_JOBS_URL_FILTER
+);
 
-chrome.tabs.onRemoved.addListener((tabId) => {
-  clearPendingTimer(tabId);
-  inFlightJobByTab.delete(tabId);
-  completedJobByTab.delete(tabId);
-});
+chrome.webNavigation.onHistoryStateUpdated.addListener(
+  (details) => handleLinkedInNavigation(details, false),
+  LINKEDIN_JOBS_URL_FILTER
+);
+
+chrome.tabs.onRemoved.addListener(resetTabTracking);
 
 chrome.runtime.onInstalled.addListener(detectExistingLinkedInTab);
 chrome.runtime.onStartup.addListener(detectExistingLinkedInTab);

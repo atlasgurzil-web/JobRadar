@@ -28,7 +28,7 @@ Lire dans cet ordre (fichiers courts, zéro redondance) :
 
 ## 3. Carte rapide du code
 
-- `manifest.json` — Configuration Manifest V3 (`storage`, `tabs`, `scripting`, accès `https://*.linkedin.com/*`, service worker `background.js`).
+- `manifest.json` — Configuration Manifest V3 (`storage`, `tabs`, `scripting`, `webNavigation`, accès `https://*.linkedin.com/*`, service worker `background.js`).
 - `background.js` — Ouvre `popup.html` dans un nouvel onglet au clic sur l'icône et détecte les changements d'offre LinkedIn (titre/rôle, entreprise, URL).
 - `popup.html` / `popup.css` — Interface en onglet de l'extension.
 - `popup.js` — État CRUD des skills (`chrome.storage.local`) et génération des liens plateformes (`ln jobs`, `ln posts`, `remotely`, `twitter`).

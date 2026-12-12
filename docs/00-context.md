@@ -17,5 +17,5 @@
 ## 3. Contraintes techniques
 
 - **Zéro dépendance externe** : fonctionne directement en HTML/CSS/JS vanilla sans étape de build (`npm install` non requis pour exécuter l'extension).
-- **Permissions minimales** : `storage`, `tabs`, `scripting` et `https://*.linkedin.com/*` uniquement (aucun script permanent sur les pages web).
+- **Permissions minimales** : `storage`, `tabs`, `scripting`, `webNavigation` et `https://*.linkedin.com/*` uniquement (aucun script permanent sur les pages web).
 - **Confidentialité** : toutes les données restent localement dans `chrome.storage.local`.

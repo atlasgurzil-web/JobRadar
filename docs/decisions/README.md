@@ -11,6 +11,7 @@ Chaque décision structurante possède son propre fichier numéroté (`NNNN-titr
 - [0001-manifest-v3-and-local-storage.md](0001-manifest-v3-and-local-storage.md) — Choix de Manifest V3, `chrome.storage.local` et injection à la demande (`activeTab` + `scripting`).
 - [0002-remove-page-autofill.md](0002-remove-page-autofill.md) — Suppression du remplissage de page et des permissions `activeTab` / `scripting` (remplace la partie injection de 0001).
 - [0003-linkedin-url-change-detection.md](0003-linkedin-url-change-detection.md) — Détection ponctuelle des offres LinkedIn sur `tabs.onUpdated` sans `content_script` ni `MutationObserver` permanent.
+- [0004-webnavigation-filter-and-lightweight-ui.md](0004-webnavigation-filter-and-lightweight-ui.md) — Remplacement de l'écoute globale par `webNavigation` filtré sur LinkedIn Jobs, ciblage DOM, URLs canoniques et pagination UI.
 
 ## Modèle rapide
 
