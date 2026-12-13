@@ -391,7 +391,23 @@ function renderJobsDbTable() {
     const companyTd = document.createElement("td");
     companyTd.textContent = job.company || "—";
 
-    const dateTs = job.lastSeenAt || job.firstSeenAt;
+    const typeTd = document.createElement("td");
+    typeTd.className = "jobs-db-muted";
+    typeTd.textContent = job.applyType || "—";
+
+    const statusValue = job.status || "consultée";
+    const statusTd = document.createElement("td");
+    const statusBadge = document.createElement("span");
+    statusBadge.className = "jobs-status-badge";
+    if (statusValue === "incertaine") {
+      statusBadge.classList.add("jobs-status-badge--uncertain");
+    } else if (statusValue === "envoyée") {
+      statusBadge.classList.add("jobs-status-badge--sent");
+    }
+    statusBadge.textContent = statusValue;
+    statusTd.appendChild(statusBadge);
+
+    const dateTs = job.appliedAt || job.lastSeenAt || job.firstSeenAt;
     const dateTd = document.createElement("td");
     dateTd.className = "jobs-db-muted";
     dateTd.textContent = dateTs ? formatRelativeWithTime(dateTs, now) : "—";
@@ -406,7 +422,7 @@ function renderJobsDbTable() {
     link.title = job.url || "";
     linkTd.appendChild(link);
 
-    tr.append(titleTd, companyTd, dateTd, linkTd);
+    tr.append(titleTd, companyTd, typeTd, statusTd, dateTd, linkTd);
     fragment.appendChild(tr);
   }
 

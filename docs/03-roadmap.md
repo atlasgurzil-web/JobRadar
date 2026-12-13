@@ -13,13 +13,18 @@
 - [x] Allègement stockage et UI sans risque (URLs canoniques, suppression de `last_linkedin_job`, purge `day_clicks` 180 j, pagination `Base d'offres` par 50 et mises à jour DOM ciblées) (`background.js`, `popup.html`, `popup.css`, `popup.js`)
 - [x] Génération des icônes (`icons/icon16.png`, `icon48.png`, `icon128.png`)
 - [x] Hiérarchie documentaire multi-dev / multi-IA sans conflit
+- [x] Détection des clics **Easy Apply / Candidature simplifiée** (`simplifiée`) et **Apply / Postuler** (`normale`) sur LinkedIn Jobs avec bandeau discret sur la page et anti-faux positifs filtres (`background.js`)
+- [x] Statuts de candidature dans `linkedin_jobs` et `Base d'offres` : `consultée` par défaut, `incertaine` au clic candidature, `envoyée` après confirmation d'envoi d'une candidature simplifiée (`background.js`, `popup.html`, `popup.css`, `popup.js`)
 
 ## À faire / À vérifier
 
 - [x] Vérifier dans Chrome (`chrome://extensions`) la détection LinkedIn et la `Base d'offres` (validé par l'utilisateur sur `perf/safe-storage-and-ui`, fusionné dans `main`).
+- [ ] Vérifier en direct dans Chrome (`chrome://extensions`) la détection `incertaine` et la confirmation `envoyée` sur des candidatures réelles (simplifiée et externe).
 - [ ] Vérifier en direct dans Chrome (`chrome://extensions`) le CRUD complet des skills, le calendrier et l'ouverture des 4 liens sur cette version.
 
 ## Idées d'évolutions futures (backlog)
 
+- [ ] Filtres dans `Base d'offres` (Toutes / Consultées / Envoyées / Incertaines).
+- [ ] Enregistrement et affichage des documents utilisés (CV / lettre) par candidature.
 - [ ] Export / import JSON de la liste de skills (sauvegarde manuelle).
 - [ ] Synchronisation optionnelle via `chrome.storage.sync`.
