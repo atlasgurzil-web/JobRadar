@@ -26,6 +26,6 @@
 ## Idées d'évolutions futures (backlog)
 
 - [x] Filtres dans `Base d'offres` (Toutes / Consultées / Envoyées / Incertaines) (`popup.html`, `popup.css`, `popup.js`).
-- [ ] Enregistrement et affichage des documents utilisés (CV / lettre) par candidature.
+- [x] Enregistrement et affichage des documents utilisés (CV / lettre : labels courts optionnels dans `linkedin_jobs`) par offre (`background.js`, `popup.html`, `popup.css`, `popup.js`).
 - [x] Export / import JSON de la liste de skills (sauvegarde manuelle, fusion par défaut) (`popup.html`, `popup.css`, `popup.js`).
 - [ ] Synchronisation optionnelle via `chrome.storage.sync`.

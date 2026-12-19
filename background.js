@@ -3,6 +3,7 @@ const JOB_STATUS_VIEWED = "consultée";
 const JOB_STATUS_UNCERTAIN = "incertaine";
 const JOB_STATUS_SENT = "envoyée";
 const MAX_STORED_JOBS = 500;
+const MAX_DOCUMENT_LABEL_LENGTH = 60;
 const DETECTION_DELAY_MS = 250;
 const REVISIT_COOLDOWN_MS = 60000;
 const APPLY_CLICK_COOLDOWN_MS = 5000;
@@ -469,6 +470,72 @@ function enqueueJobConfirmed(jobId, rawUrl) {
     await chrome.storage.local.set({
       [LINKEDIN_JOBS_STORAGE_KEY]: list
     });
+  });
+}
+
+function normalizeDocumentLabel(value) {
+  if (typeof value !== "string") return "";
+  return value.replace(/\s+/g, " ").trim().slice(0, MAX_DOCUMENT_LABEL_LENGTH);
+}
+
+function enqueueJobDocuments(jobId, rawCvLabel, rawCoverLetterLabel) {
+  return new Promise((resolve) => {
+    storageQueue = storageQueue
+      .catch(() => {})
+      .then(async () => {
+        try {
+          const data = await chrome.storage.local.get([LINKEDIN_JOBS_STORAGE_KEY]);
+          const list = Array.isArray(data[LINKEDIN_JOBS_STORAGE_KEY])
+            ? data[LINKEDIN_JOBS_STORAGE_KEY]
+            : [];
+
+          const existingIndex = list.findIndex((item) => item.jobId === jobId);
+          if (existingIndex === -1) {
+            resolve({ ok: false, error: "Offre introuvable dans la base locale." });
+            return;
+          }
+
+          const prev = list[existingIndex];
+          const cvLabel = normalizeDocumentLabel(rawCvLabel);
+          const coverLetterLabel = normalizeDocumentLabel(rawCoverLetterLabel);
+          const hasSameCv = cvLabel
+            ? prev.cvLabel === cvLabel
+            : !Object.prototype.hasOwnProperty.call(prev, "cvLabel");
+          const hasSameCover = coverLetterLabel
+            ? prev.coverLetterLabel === coverLetterLabel
+            : !Object.prototype.hasOwnProperty.call(prev, "coverLetterLabel");
+
+          if (hasSameCv && hasSameCover) {
+            resolve({ ok: true, cvLabel, coverLetterLabel, unchanged: true });
+            return;
+          }
+
+          const updated = { ...prev };
+          if (cvLabel) {
+            updated.cvLabel = cvLabel;
+          } else {
+            delete updated.cvLabel;
+          }
+
+          if (coverLetterLabel) {
+            updated.coverLetterLabel = coverLetterLabel;
+          } else {
+            delete updated.coverLetterLabel;
+          }
+
+          list[existingIndex] = updated;
+          await chrome.storage.local.set({
+            [LINKEDIN_JOBS_STORAGE_KEY]: list
+          });
+
+          resolve({ ok: true, cvLabel, coverLetterLabel });
+        } catch (error) {
+          resolve({
+            ok: false,
+            error: error?.message || "Impossible d'enregistrer les documents."
+          });
+        }
+      });
   });
 }
 
@@ -951,6 +1018,40 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type === "UPDATE_JOB_DOCUMENTS") {
+    const extensionOrigin = chrome.runtime.getURL("");
+    if (
+      sender?.id !== chrome.runtime.id ||
+      typeof sender?.url !== "string" ||
+      !sender.url.startsWith(extensionOrigin)
+    ) {
+      sendResponse({ ok: false, error: "Origine non autorisée." });
+      return false;
+    }
+
+    const jobId = typeof message.jobId === "string" ? message.jobId.trim() : "";
+    if (!jobId) {
+      sendResponse({ ok: false, error: "Identifiant d'offre manquant." });
+      return false;
+    }
+
+    if (
+      (message.cvLabel !== undefined && typeof message.cvLabel !== "string") ||
+      (message.coverLetterLabel !== undefined &&
+        typeof message.coverLetterLabel !== "string")
+    ) {
+      sendResponse({ ok: false, error: "Labels de documents invalides." });
+      return false;
+    }
+
+    enqueueJobDocuments(
+      jobId,
+      message.cvLabel ?? "",
+      message.coverLetterLabel ?? ""
+    ).then((res) => sendResponse(res));
+    return true;
+  }
+
   if (
     message?.type !== "APPLY_BUTTON_CLICKED" &&
     message?.type !== "APPLICATION_CONFIRMED"
