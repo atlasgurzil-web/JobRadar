@@ -14,7 +14,7 @@ Ce document définit comment plusieurs développeurs et plusieurs IA peuvent tra
    - Ne modifier `docs/03-roadmap.md` que pour changer l'état d'une tâche (`[ ]` -> `[x]`) ou en ajouter une nouvelle.
 4. **Périmètre des modifications de code** :
    - Garder les fonctions courtes, avec retours anticipés et sans duplication.
-   - Si le fichier `popup.js` dépasse ~500 lignes lors d'évolutions futures, extraire des modules dédiés (ex. `storage.js`, `injector.js`) plutôt que d'empiler dans un seul fichier.
+   - Si un module JS (`background.js`, `popup.js`, `shared/`, `background/`, `popup/`) dépasse ~500 lignes lors d'évolutions futures, extraire un module dédié plutôt que d'empiler dans un seul fichier.
 
 ## 2. Conventions de code
 
@@ -27,7 +27,7 @@ Ce document définit comment plusieurs développeurs et plusieurs IA peuvent tra
 Avant de terminer une session qui modifie le projet :
 1. Exécuter les vérifications :
    - Validation JSON de `manifest.json`
-   - `node --check popup.js` (et tout nouveau script JS)
+   - `node --check` sur tous les fichiers `.js` (`background.js`, `popup.js`, `shared/*.js`, `background/*.js`, `popup/*.js`)
 2. Mettre à jour `docs/03-roadmap.md` si une tâche a avancé.
 3. Créer un fichier dans `docs/handoffs/YYYY-MM-DD-<auteur>-<sujet>.md` résumant :
    - Ce qui a été fait (fichiers touchés)

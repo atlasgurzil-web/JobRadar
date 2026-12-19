@@ -23,13 +23,14 @@ Lire dans cet ordre (fichiers courts, zéro redondance) :
   - Ne modifier `docs/01-architecture.md` ou `docs/03-roadmap.md` que si la structure du code ou le statut d'une tâche a réellement changé.
 - **Vérification minimale avant de conclure** :
   - Valider `manifest.json` (JSON valide).
-  - Vérifier la syntaxe JS avec `node --check popup.js` et `node --check background.js` (et tout nouveau fichier `.js`).
+  - Vérifier la syntaxe JS avec `node --check` sur `background.js`, `popup.js` et tous les modules dans `shared/`, `background/` et `popup/`.
   - Ne jamais affirmer qu'un test navigateur a réussi sans l'avoir réellement exécuté.
 
 ## 3. Carte rapide du code
 
-- `manifest.json` — Configuration Manifest V3 (`storage`, `tabs`, `scripting`, accès `https://*.linkedin.com/*`, service worker `background.js`).
-- `background.js` — Ouvre `popup.html` dans un nouvel onglet au clic sur l'icône, détecte les offres/candidatures LinkedIn et gère la file de stockage `linkedin_jobs` (dont labels CV/lettre via `UPDATE_JOB_DOCUMENTS`).
-- `popup.html` / `popup.css` — Interface en onglet de l'extension (vues `Mes Skills` et `Base d'offres`).
-- `popup.js` — CRUD des skills (`chrome.storage.local`), calendrier, liens plateformes (`ln jobs`, `ln posts`, `remotely`, `twitter`), export/import JSON, et vue `Base d'offres` (filtres par statut, pagination, édition des labels CV/lettre).
+- `manifest.json` — Configuration Manifest V3 (`storage`, `tabs`, `scripting`, accès `https://*.linkedin.com/*`, service worker `background.js` en `"type": "module"`).
+- `background.js` + `background/` — Point d'entrée service worker (listeners Chrome synchrones), utilitaires URL, file séquentielle `linkedin_jobs` et fonctions autonomes injectées dans LinkedIn.
+- `shared/` — Constantes et utilitaires partagés entre service worker et UI (`shared/jobs.js`).
+- `popup.html` / `popup.css` — Interface en onglet de l'extension (`<script type="module" src="popup.js">`, vues `Mes Skills` et `Base d'offres`).
+- `popup.js` + `popup/` — Point d'entrée UI, état partagé, `loadState()`, câblage DOM et contrôleurs modulaires (calendrier, skills/CRUD, export/import JSON, `Base d'offres`).
 - `icons/` — Icônes PNG (`icon16.png`, `icon48.png`, `icon128.png`).
