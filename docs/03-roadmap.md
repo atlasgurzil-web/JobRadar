@@ -20,7 +20,7 @@
 
 - [x] Vérifier dans Chrome (`chrome://extensions`) la détection LinkedIn et la `Base d'offres` (validé par l'utilisateur sur `perf/safe-storage-and-ui`, fusionné dans `main`).
 - [ ] Vérifier en direct dans Chrome (`chrome://extensions`) la détection `incertaine` et la confirmation `envoyée` sur des candidatures réelles (simplifiée et externe).
-- [ ] Vérifier en direct dans Chrome (`chrome://extensions`) le CRUD complet des skills, le calendrier et l'ouverture des 4 liens sur cette version.
+- [ ] Vérifier en direct dans Chrome (`chrome://extensions`) le CRUD complet des skills, le calendrier, l'export/import JSON, les filtres et labels CV/lettre de `Base d'offres` et l'ouverture des 4 liens sur cette version.
 - [x] Traiter les points **Critique** (`C1`–`C4`), **Moyen** (`M1`–`M7`) et **Mineur** sûrs (1, 2, 4–12) relevés lors de l'audit du 2026-12-19 (restent volontairement hors périmètre : `Mineur` 3 `max-height`/sticky et `Mineur` 13 découpage de fichiers) : [audit](handoffs/2026-12-19-antigravity-audit-lecture-seule.md) · [correctifs](handoffs/2026-12-19-antigravity-chrome-live-fixes.md).
 
 ## Idées d'évolutions futures (backlog)

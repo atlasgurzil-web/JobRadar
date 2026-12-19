@@ -1,13 +1,13 @@
 # Skills Manager
 
-Extension Chrome (Manifest V3) permettant de gérer une liste personnalisée de compétences (`skills`) dans un tableau (ajouter, modifier, supprimer) avec des liens de recherche directs (`ln jobs`, `ln posts`, `remotely`, `twitter`).
+Extension Chrome (Manifest V3) permettant de gérer une liste personnalisée de compétences (`skills`) dans un tableau (ajouter, modifier, supprimer, exporter/importer en JSON) avec des liens de recherche directs (`ln jobs`, `ln posts`, `remotely`, `twitter`), le suivi des candidatures et une base locale d'offres LinkedIn (statuts, filtres et labels CV/lettre).
 
 ## Installation rapide (Chrome)
 
 1. Ouvrir `chrome://extensions/`.
 2. Activer le **Mode développeur**.
 3. Cliquer sur **Charger l'extension non empaquetée**.
-4. Sélectionner ce dossier (`project med`).
+4. Sélectionner ce dossier (`JobRadar`).
 
 ## Carte de la documentation
 

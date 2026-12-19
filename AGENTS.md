@@ -29,7 +29,7 @@ Lire dans cet ordre (fichiers courts, zéro redondance) :
 ## 3. Carte rapide du code
 
 - `manifest.json` — Configuration Manifest V3 (`storage`, `tabs`, `scripting`, accès `https://*.linkedin.com/*`, service worker `background.js`).
-- `background.js` — Ouvre `popup.html` dans un nouvel onglet au clic sur l'icône et détecte les changements d'offre LinkedIn (titre/rôle, entreprise, URL).
-- `popup.html` / `popup.css` — Interface en onglet de l'extension.
-- `popup.js` — État CRUD des skills (`chrome.storage.local`) et génération des liens plateformes (`ln jobs`, `ln posts`, `remotely`, `twitter`).
+- `background.js` — Ouvre `popup.html` dans un nouvel onglet au clic sur l'icône, détecte les offres/candidatures LinkedIn et gère la file de stockage `linkedin_jobs` (dont labels CV/lettre via `UPDATE_JOB_DOCUMENTS`).
+- `popup.html` / `popup.css` — Interface en onglet de l'extension (vues `Mes Skills` et `Base d'offres`).
+- `popup.js` — CRUD des skills (`chrome.storage.local`), calendrier, liens plateformes (`ln jobs`, `ln posts`, `remotely`, `twitter`), export/import JSON, et vue `Base d'offres` (filtres par statut, pagination, édition des labels CV/lettre).
 - `icons/` — Icônes PNG (`icon16.png`, `icon48.png`, `icon128.png`).
