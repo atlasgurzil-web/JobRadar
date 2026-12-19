@@ -26,5 +26,5 @@
 
 - [ ] Filtres dans `Base d'offres` (Toutes / Consultées / Envoyées / Incertaines).
 - [ ] Enregistrement et affichage des documents utilisés (CV / lettre) par candidature.
-- [ ] Export / import JSON de la liste de skills (sauvegarde manuelle).
+- [x] Export / import JSON de la liste de skills (sauvegarde manuelle, fusion par défaut) (`popup.html`, `popup.css`, `popup.js`).
 - [ ] Synchronisation optionnelle via `chrome.storage.sync`.

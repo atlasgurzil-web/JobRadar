@@ -11,7 +11,12 @@
     <div id="skills-view" class="view">
       <header class="header">
         <h1>Mes Skills</h1>
-        <button id="open-jobs-db-btn" type="button" class="btn-secondary">Base d'offres (0)</button>
+        <div class="header-actions">
+          <button id="export-skills-btn" type="button" class="btn-secondary" title="Exporter skills_list en JSON" aria-label="Exporter la liste des skills en JSON">Exporter JSON</button>
+          <button id="import-skills-btn" type="button" class="btn-secondary" title="Importer et fusionner des skills depuis un fichier JSON" aria-label="Importer une liste de skills depuis un fichier JSON">Importer JSON</button>
+          <input id="import-skills-input" type="file" accept=".json,application/json" hidden />
+          <button id="open-jobs-db-btn" type="button" class="btn-secondary">Base d'offres (0)</button>
+        </div>
       </header>
 
       <form id="add-form" class="add-form" autocomplete="off">
