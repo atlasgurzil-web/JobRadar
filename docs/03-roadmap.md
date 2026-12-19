@@ -24,7 +24,7 @@
 
 ## Idées d'évolutions futures (backlog)
 
-- [ ] Filtres dans `Base d'offres` (Toutes / Consultées / Envoyées / Incertaines).
+- [x] Filtres dans `Base d'offres` (Toutes / Consultées / Envoyées / Incertaines) (`popup.html`, `popup.css`, `popup.js`).
 - [ ] Enregistrement et affichage des documents utilisés (CV / lettre) par candidature.
 - [ ] Export / import JSON de la liste de skills (sauvegarde manuelle).
 - [ ] Synchronisation optionnelle via `chrome.storage.sync`.
