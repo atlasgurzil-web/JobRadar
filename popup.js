@@ -88,6 +88,7 @@ let editingId = null;
 let confirmDeleteId = null;
 let statusTimer = null;
 let renderedCalendarMonthKey = "";
+let renderedTodayKey = "";
 const initialDate = new Date();
 let calendarYear = initialDate.getFullYear();
 let calendarMonth = initialDate.getMonth();
@@ -132,8 +133,18 @@ function showStatus(message, type = "info") {
   }, 3200);
 }
 
-async function saveSkills() {
-  await chrome.storage.local.set({ [STORAGE_KEYS.SKILLS]: skills });
+async function saveSkills(nextSkills = skills) {
+  await chrome.storage.local.set({ [STORAGE_KEYS.SKILLS]: nextSkills });
+}
+
+function getSafeHttpsUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return "";
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "https:" ? parsed.href : "";
+  } catch {
+    return "";
+  }
 }
 
 function toDateKey(date) {
@@ -161,7 +172,7 @@ function getCellTimestampForDay(skillId, platformLabel, dayKey) {
 
 function pruneOldDayClicks(now) {
   const keys = Object.keys(dayClicks);
-  if (keys.length <= MAX_DAY_CLICKS_DAYS) return false;
+  if (keys.length === 0) return false;
 
   const cutoffDate = new Date(
     now.getFullYear(),
@@ -186,8 +197,18 @@ async function recordApplication(skillId, platformLabel, dateEl) {
   const todayKey = toDateKey(now);
   const cellKey = getCellKey(skillId, platformLabel);
 
+  const hadPrevCell = Object.prototype.hasOwnProperty.call(cellClicks, cellKey);
+  const prevCellTs = cellClicks[cellKey];
+  const prevDayObj = dayClicks[todayKey];
+  const hadPrevDayObj = Boolean(prevDayObj && typeof prevDayObj === "object");
+  const hadPrevDayCell =
+    hadPrevDayObj && Object.prototype.hasOwnProperty.call(prevDayObj, cellKey);
+  const prevDayCellTs = hadPrevDayObj ? prevDayObj[cellKey] : undefined;
+  const prevDateText = dateEl.textContent;
+  const prevDateTitle = dateEl.getAttribute("title");
+
   cellClicks[cellKey] = ts;
-  if (!dayClicks[todayKey] || typeof dayClicks[todayKey] !== "object") {
+  if (!hadPrevDayObj) {
     dayClicks[todayKey] = {};
   }
   dayClicks[todayKey][cellKey] = ts;
@@ -195,10 +216,33 @@ async function recordApplication(skillId, platformLabel, dateEl) {
   dateEl.textContent = formatRelativeWithTime(ts, now);
   dateEl.title = `Dernière candidature : ${now.toLocaleString("fr-FR")}`;
 
-  await chrome.storage.local.set({
-    [STORAGE_KEYS.CELL_CLICKS]: cellClicks,
-    [STORAGE_KEYS.DAY_CLICKS]: dayClicks
-  });
+  try {
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.CELL_CLICKS]: cellClicks,
+      [STORAGE_KEYS.DAY_CLICKS]: dayClicks
+    });
+  } catch {
+    if (hadPrevCell) {
+      cellClicks[cellKey] = prevCellTs;
+    } else {
+      delete cellClicks[cellKey];
+    }
+    if (!hadPrevDayObj) {
+      delete dayClicks[todayKey];
+    } else if (hadPrevDayCell) {
+      dayClicks[todayKey][cellKey] = prevDayCellTs;
+    } else {
+      delete dayClicks[todayKey][cellKey];
+    }
+    dateEl.textContent = prevDateText;
+    if (prevDateTitle !== null) {
+      dateEl.setAttribute("title", prevDateTitle);
+    } else {
+      dateEl.removeAttribute("title");
+    }
+    showStatus("Impossible d'enregistrer le clic.", "error");
+    return;
+  }
 
   if (selectedDayKey !== todayKey) {
     const targetMonthKey = `${now.getFullYear()}-${now.getMonth()}`;
@@ -206,7 +250,7 @@ async function recordApplication(skillId, platformLabel, dateEl) {
     calendarMonth = now.getMonth();
     selectedDayKey = todayKey;
 
-    if (renderedCalendarMonthKey !== targetMonthKey) {
+    if (renderedCalendarMonthKey !== targetMonthKey || renderedTodayKey !== todayKey) {
       renderCalendar(true);
     } else {
       syncCalendarSelection(true);
@@ -267,13 +311,18 @@ function selectDay(dateKey) {
 }
 
 function renderCalendar(scrollToToday = true) {
+  const now = new Date();
+  const todayKey = toDateKey(now);
   const monthKey = `${calendarYear}-${calendarMonth}`;
-  if (renderedCalendarMonthKey === monthKey && elements.calendarDays.children.length > 0) {
+  if (
+    renderedCalendarMonthKey === monthKey &&
+    renderedTodayKey === todayKey &&
+    elements.calendarDays.children.length > 0
+  ) {
     syncCalendarSelection(scrollToToday);
     return;
   }
 
-  const now = new Date();
   const isCurrentMonth =
     calendarYear === now.getFullYear() && calendarMonth === now.getMonth();
   const todayDay = now.getDate();
@@ -281,6 +330,7 @@ function renderCalendar(scrollToToday = true) {
   const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0).getDate();
 
   renderedCalendarMonthKey = monthKey;
+  renderedTodayKey = todayKey;
   elements.calendarMonthLabel.textContent = MONTH_YEAR_FORMATTER.format(monthDate);
   elements.calendarDays.innerHTML = "";
 
@@ -291,6 +341,7 @@ function renderCalendar(scrollToToday = true) {
     const date = new Date(calendarYear, calendarMonth, day);
     const dateKey = toDateKey(date);
     const weekday = WEEKDAY_FORMATTER.format(date).replace(".", "");
+    const fullDateLabel = FULL_DATE_FORMATTER.format(date);
 
     const card = document.createElement("button");
     card.type = "button";
@@ -298,13 +349,15 @@ function renderCalendar(scrollToToday = true) {
     card.dataset.dateKey = dateKey;
     if (isCurrentMonth && day === todayDay) {
       card.classList.add("today");
+      card.setAttribute("aria-current", "date");
       todayCard = card;
     }
     if (selectedDayKey === dateKey) {
       card.classList.add("selected");
     }
     card.setAttribute("aria-pressed", String(selectedDayKey === dateKey));
-    card.title = FULL_DATE_FORMATTER.format(date);
+    card.setAttribute("aria-label", fullDateLabel);
+    card.title = fullDateLabel;
 
     const titleEl = document.createElement("span");
     titleEl.className = "day-title";
@@ -352,25 +405,107 @@ function openJobsDb() {
   isJobsDbOpen = true;
   elements.skillsView.hidden = true;
   elements.jobsDbView.hidden = false;
-  renderJobsDbTable();
+  renderJobsDbTable(false);
+  elements.backToSkillsBtn.focus();
 }
 
 function closeJobsDb() {
   isJobsDbOpen = false;
   elements.jobsDbView.hidden = true;
   elements.skillsView.hidden = false;
+  elements.openJobsDbBtn.focus();
 }
 
 function showMoreJobs() {
   visibleJobsCount += JOBS_DB_PAGE_SIZE;
-  renderJobsDbTable();
+  renderJobsDbTable(true);
 }
 
-function renderJobsDbTable() {
+function createJobsDbRow(job, now) {
+  const tr = document.createElement("tr");
+  if (job.jobId) {
+    tr.dataset.jobId = String(job.jobId);
+  }
+
+  const titleTd = document.createElement("td");
+  titleTd.className = "jobs-db-title";
+
+  const companyTd = document.createElement("td");
+  const typeTd = document.createElement("td");
+  typeTd.className = "jobs-db-muted";
+
+  const statusTd = document.createElement("td");
+  const statusBadge = document.createElement("span");
+  statusBadge.className = "jobs-status-badge";
+  statusTd.appendChild(statusBadge);
+
+  const dateTd = document.createElement("td");
+  dateTd.className = "jobs-db-muted";
+
+  const linkTd = document.createElement("td");
+
+  tr.append(titleTd, companyTd, typeTd, statusTd, dateTd, linkTd);
+  updateJobsDbRow(tr, job, now);
+  return tr;
+}
+
+function updateJobsDbRow(tr, job, now) {
+  const [titleTd, companyTd, typeTd, statusTd, dateTd, linkTd] = tr.children;
+  const titleText = job.title || "(Titre non trouvé)";
+  titleTd.textContent = titleText;
+  companyTd.textContent = job.company || "—";
+  typeTd.textContent = job.applyType || "—";
+
+  const statusValue = job.status || "consultée";
+  const statusBadge = statusTd.firstElementChild;
+  if (statusBadge) {
+    statusBadge.className = "jobs-status-badge";
+    if (statusValue === "incertaine") {
+      statusBadge.classList.add("jobs-status-badge--uncertain");
+    } else if (statusValue === "envoyée") {
+      statusBadge.classList.add("jobs-status-badge--sent");
+    }
+    statusBadge.textContent = statusValue;
+  }
+
+  const dateTs = job.appliedAt || job.lastApplyClickAt || job.lastSeenAt || job.firstSeenAt;
+  dateTd.textContent = dateTs ? formatRelativeWithTime(dateTs, now) : "—";
+
+  const safeUrl = getSafeHttpsUrl(job.url);
+  const existingChild = linkTd.firstElementChild;
+  if (safeUrl) {
+    const ariaLabel = `Ouvrir l'offre ${job.title || "LinkedIn"}`;
+    if (existingChild?.tagName === "A") {
+      existingChild.href = safeUrl;
+      existingChild.title = safeUrl;
+      existingChild.setAttribute("aria-label", ariaLabel);
+    } else {
+      linkTd.innerHTML = "";
+      const link = document.createElement("a");
+      link.className = "platform-link";
+      link.href = safeUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "lien";
+      link.title = safeUrl;
+      link.setAttribute("aria-label", ariaLabel);
+      linkTd.appendChild(link);
+    }
+  } else if (existingChild?.tagName !== "SPAN") {
+    linkTd.innerHTML = "";
+    const missing = document.createElement("span");
+    missing.className = "jobs-db-muted";
+    missing.setAttribute("aria-label", "Lien indisponible");
+    missing.textContent = "—";
+    linkTd.appendChild(missing);
+  }
+}
+
+function renderJobsDbTable(preserveDom = false) {
   elements.jobsDbTitle.textContent = `Base d'offres LinkedIn (${linkedinJobs.length})`;
-  elements.jobsDbTbody.innerHTML = "";
 
   if (linkedinJobs.length === 0) {
+    elements.jobsDbTbody.innerHTML = "";
     elements.jobsDbEmpty.hidden = false;
     elements.loadMoreJobsBtn.hidden = true;
     return;
@@ -379,54 +514,54 @@ function renderJobsDbTable() {
   elements.jobsDbEmpty.hidden = true;
   const now = new Date();
   const visibleJobs = linkedinJobs.slice(0, visibleJobsCount);
-  const fragment = document.createDocumentFragment();
 
-  for (const job of visibleJobs) {
-    const tr = document.createElement("tr");
-
-    const titleTd = document.createElement("td");
-    titleTd.className = "jobs-db-title";
-    titleTd.textContent = job.title || "(Titre non trouvé)";
-
-    const companyTd = document.createElement("td");
-    companyTd.textContent = job.company || "—";
-
-    const typeTd = document.createElement("td");
-    typeTd.className = "jobs-db-muted";
-    typeTd.textContent = job.applyType || "—";
-
-    const statusValue = job.status || "consultée";
-    const statusTd = document.createElement("td");
-    const statusBadge = document.createElement("span");
-    statusBadge.className = "jobs-status-badge";
-    if (statusValue === "incertaine") {
-      statusBadge.classList.add("jobs-status-badge--uncertain");
-    } else if (statusValue === "envoyée") {
-      statusBadge.classList.add("jobs-status-badge--sent");
+  if (preserveDom && elements.jobsDbTbody.children.length > 0) {
+    const focusedJobId =
+      document.activeElement?.closest?.("#jobs-db-tbody tr[data-job-id]")?.dataset.jobId ||
+      null;
+    const existingRowsById = new Map();
+    for (const row of elements.jobsDbTbody.children) {
+      if (row.dataset.jobId) {
+        existingRowsById.set(row.dataset.jobId, row);
+      }
     }
-    statusBadge.textContent = statusValue;
-    statusTd.appendChild(statusBadge);
 
-    const dateTs = job.appliedAt || job.lastSeenAt || job.firstSeenAt;
-    const dateTd = document.createElement("td");
-    dateTd.className = "jobs-db-muted";
-    dateTd.textContent = dateTs ? formatRelativeWithTime(dateTs, now) : "—";
+    const retainedRows = new Set();
+    for (let index = 0; index < visibleJobs.length; index += 1) {
+      const job = visibleJobs[index];
+      const key = job.jobId ? String(job.jobId) : "";
+      let row = key ? existingRowsById.get(key) : null;
+      if (row && !retainedRows.has(row)) {
+        updateJobsDbRow(row, job, now);
+      } else {
+        row = createJobsDbRow(job, now);
+      }
+      retainedRows.add(row);
 
-    const linkTd = document.createElement("td");
-    const link = document.createElement("a");
-    link.className = "platform-link";
-    link.href = job.url || "#";
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = "lien";
-    link.title = job.url || "";
-    linkTd.appendChild(link);
+      const currentAtIndex = elements.jobsDbTbody.children[index];
+      if (currentAtIndex !== row) {
+        elements.jobsDbTbody.insertBefore(row, currentAtIndex || null);
+      }
+    }
 
-    tr.append(titleTd, companyTd, typeTd, statusTd, dateTd, linkTd);
-    fragment.appendChild(tr);
+    while (elements.jobsDbTbody.children.length > visibleJobs.length) {
+      elements.jobsDbTbody.lastElementChild.remove();
+    }
+
+    if (focusedJobId && document.activeElement === document.body) {
+      const focusedRow = elements.jobsDbTbody.querySelector(
+        `tr[data-job-id="${CSS.escape(focusedJobId)}"]`
+      );
+      focusedRow?.querySelector(".platform-link")?.focus();
+    }
+  } else {
+    elements.jobsDbTbody.innerHTML = "";
+    const fragment = document.createDocumentFragment();
+    for (const job of visibleJobs) {
+      fragment.appendChild(createJobsDbRow(job, now));
+    }
+    elements.jobsDbTbody.appendChild(fragment);
   }
-
-  elements.jobsDbTbody.appendChild(fragment);
 
   const remaining = linkedinJobs.length - visibleJobs.length;
   if (remaining > 0) {
@@ -450,10 +585,14 @@ async function loadState() {
     skills = data[STORAGE_KEYS.SKILLS];
   } else {
     skills = DEFAULT_SKILLS.map((name) => createSkillItem(name));
-    await chrome.storage.local.set({
-      [STORAGE_KEYS.SKILLS]: skills,
-      [STORAGE_KEYS.PRESETS_SEEDED_V2]: true
-    });
+    try {
+      await chrome.storage.local.set({
+        [STORAGE_KEYS.SKILLS]: skills,
+        [STORAGE_KEYS.PRESETS_SEEDED_V2]: true
+      });
+    } catch {
+      showStatus("Impossible d'initialiser le stockage local.", "error");
+    }
   }
 
   if (!data[STORAGE_KEYS.PRESETS_SEEDED_V2]) {
@@ -462,14 +601,17 @@ async function loadState() {
       (name) => !existingNames.has(name.toLowerCase())
     ).map((name) => createSkillItem(name));
 
+    const payload = { [STORAGE_KEYS.PRESETS_SEEDED_V2]: true };
     if (additions.length > 0) {
       skills = [...skills, ...additions];
+      payload[STORAGE_KEYS.SKILLS] = skills;
     }
 
-    await chrome.storage.local.set({
-      [STORAGE_KEYS.SKILLS]: skills,
-      [STORAGE_KEYS.PRESETS_SEEDED_V2]: true
-    });
+    try {
+      await chrome.storage.local.set(payload);
+    } catch {
+      showStatus("Impossible de mettre à jour les skills par défaut.", "error");
+    }
   }
 
   if (
@@ -485,7 +627,11 @@ async function loadState() {
   ) {
     dayClicks = data[STORAGE_KEYS.DAY_CLICKS];
     if (pruneOldDayClicks(new Date())) {
-      await chrome.storage.local.set({ [STORAGE_KEYS.DAY_CLICKS]: dayClicks });
+      try {
+        await chrome.storage.local.set({ [STORAGE_KEYS.DAY_CLICKS]: dayClicks });
+      } catch {
+        // Ignore non-blocking cleanup write error
+      }
     }
   }
 
@@ -551,7 +697,7 @@ function createPlatformCell(platform, encodedSkill, skill, now, todayKey) {
   return td;
 }
 
-function populateSkillCell(cellInner, skill) {
+function populateSkillCell(cellInner, skill, editDraft = null) {
   cellInner.innerHTML = "";
 
   if (editingId === skill.id) {
@@ -561,7 +707,7 @@ function populateSkillCell(cellInner, skill) {
     const editInput = document.createElement("input");
     editInput.type = "text";
     editInput.className = "skill-edit-input";
-    editInput.value = skill.name;
+    editInput.value = editDraft ? editDraft.value : skill.name;
     editInput.maxLength = 80;
     editInput.setAttribute("aria-label", "Modifier le skill");
 
@@ -577,7 +723,11 @@ function populateSkillCell(cellInner, skill) {
 
     requestAnimationFrame(() => {
       editInput.focus();
-      editInput.select();
+      if (editDraft && editDraft.selectionStart !== null) {
+        editInput.setSelectionRange(editDraft.selectionStart, editDraft.selectionEnd);
+      } else {
+        editInput.select();
+      }
     });
     return;
   }
@@ -628,14 +778,14 @@ function populateSkillCell(cellInner, skill) {
   cellInner.appendChild(actions);
 }
 
-function createSkillRow(skill, now, todayKey) {
+function createSkillRow(skill, now, todayKey, editDraft = null) {
   const tr = document.createElement("tr");
   tr.dataset.id = skill.id;
 
   const skillCell = document.createElement("td");
   const cellInner = document.createElement("div");
   cellInner.className = "skill-cell-inner";
-  populateSkillCell(cellInner, skill);
+  populateSkillCell(cellInner, skill, editingId === skill.id ? editDraft : null);
   skillCell.appendChild(cellInner);
   tr.appendChild(skillCell);
 
@@ -647,7 +797,7 @@ function createSkillRow(skill, now, todayKey) {
   return tr;
 }
 
-function updateSkillRows(ids, refreshPlatformLinks = false) {
+function updateSkillRows(ids, refreshPlatformLinks = false, focusTarget = null) {
   const uniqueIds = new Set(ids.filter(Boolean));
   if (uniqueIds.size === 0) return;
 
@@ -659,6 +809,12 @@ function updateSkillRows(ids, refreshPlatformLinks = false) {
     const cellInner = tr.querySelector(".skill-cell-inner");
     if (cellInner) {
       populateSkillCell(cellInner, skill);
+      if (focusTarget && focusTarget.id === id) {
+        const elToFocus = cellInner.querySelector(
+          `button[data-action="${focusTarget.action}"]`
+        );
+        elToFocus?.focus();
+      }
     }
 
     if (refreshPlatformLinks) {
@@ -694,7 +850,7 @@ function updateAllPlatformDates() {
   }
 }
 
-function render() {
+function render(editDraft = null) {
   elements.skillsTbody.innerHTML = "";
 
   if (skills.length === 0) {
@@ -710,7 +866,7 @@ function render() {
   const fragment = document.createDocumentFragment();
 
   for (const skill of skills) {
-    fragment.appendChild(createSkillRow(skill, now, todayKey));
+    fragment.appendChild(createSkillRow(skill, now, todayKey, editDraft));
   }
 
   elements.skillsTbody.appendChild(fragment);
@@ -719,7 +875,7 @@ function render() {
 function isDuplicate(name, excludeId = null) {
   const normalized = name.trim().toLowerCase();
   return skills.some(
-    (skill) => skill.id !== excludeId && skill.name.toLowerCase() === normalized
+    (skill) => skill.id !== excludeId && skill.name.trim().toLowerCase() === normalized
   );
 }
 
@@ -734,8 +890,15 @@ async function addSkill(rawName) {
     return;
   }
 
-  skills.unshift(createSkillItem(trimmed));
-  await saveSkills();
+  const nextSkills = [createSkillItem(trimmed), ...skills];
+  try {
+    await saveSkills(nextSkills);
+  } catch {
+    showStatus("Impossible d'ajouter le skill.", "error");
+    return;
+  }
+
+  skills = nextSkills;
   elements.newSkillInput.value = "";
   render();
   showStatus(`"${trimmed}" ajouté.`, "success");
@@ -746,7 +909,7 @@ function toggleSkillMenu(id) {
   activeSkillId = activeSkillId === id ? null : id;
   confirmDeleteId = null;
   editingId = null;
-  updateSkillRows(affected);
+  updateSkillRows(affected, false, { id, action: "toggle" });
 }
 
 function startEdit(id) {
@@ -758,20 +921,28 @@ function startEdit(id) {
 }
 
 function cancelEdit() {
-  const affected = [editingId];
+  const previousEditingId = editingId;
   editingId = null;
-  updateSkillRows(affected);
+  updateSkillRows(
+    [previousEditingId],
+    false,
+    previousEditingId ? { id: previousEditingId, action: "toggle" } : null
+  );
 }
 
 function requestDelete(id) {
   confirmDeleteId = id;
-  updateSkillRows([id]);
+  updateSkillRows([id], false, { id, action: "cancel-delete" });
 }
 
 function cancelDelete() {
-  const affected = [confirmDeleteId];
+  const previousConfirmId = confirmDeleteId;
   confirmDeleteId = null;
-  updateSkillRows(affected);
+  updateSkillRows(
+    [previousConfirmId],
+    false,
+    previousConfirmId ? { id: previousConfirmId, action: "delete" } : null
+  );
 }
 
 async function commitEdit(id, rawValue) {
@@ -785,56 +956,96 @@ async function commitEdit(id, rawValue) {
     return;
   }
 
-  const target = skills.find((s) => s.id === id);
-  if (target) {
-    target.name = trimmed;
-    await saveSkills();
+  const targetIndex = skills.findIndex((s) => s.id === id);
+  if (targetIndex !== -1) {
+    const nextSkills = skills.map((s, idx) =>
+      idx === targetIndex ? { ...s, name: trimmed } : s
+    );
+    try {
+      await saveSkills(nextSkills);
+    } catch {
+      showStatus("Impossible de modifier le skill.", "error");
+      return;
+    }
+    skills = nextSkills;
     showStatus("Skill modifié.", "success");
   }
   editingId = null;
-  updateSkillRows([id], true);
+  updateSkillRows([id], true, { id, action: "toggle" });
 }
 
 async function deleteSkill(id) {
-  const removed = skills.find((s) => s.id === id);
-  skills = skills.filter((s) => s.id !== id);
+  const removedIndex = skills.findIndex((s) => s.id === id);
+  const removed = removedIndex !== -1 ? skills[removedIndex] : null;
+  const nextSkills = skills.filter((s) => s.id !== id);
+
+  const prefix = `${id}::`;
+  let cleanedClicks = false;
+  const nextCellClicks = {};
+  for (const [key, value] of Object.entries(cellClicks)) {
+    if (key.startsWith(prefix)) {
+      cleanedClicks = true;
+    } else {
+      nextCellClicks[key] = value;
+    }
+  }
+
+  const nextDayClicks = {};
+  for (const [dayKey, dayMap] of Object.entries(dayClicks)) {
+    if (!dayMap || typeof dayMap !== "object") continue;
+    const filteredDayMap = {};
+    let dayModified = false;
+    for (const [key, value] of Object.entries(dayMap)) {
+      if (key.startsWith(prefix)) {
+        cleanedClicks = true;
+        dayModified = true;
+      } else {
+        filteredDayMap[key] = value;
+      }
+    }
+    if (Object.keys(filteredDayMap).length > 0) {
+      nextDayClicks[dayKey] = dayModified ? filteredDayMap : dayMap;
+    } else if (dayModified) {
+      cleanedClicks = true;
+    }
+  }
+
+  try {
+    if (cleanedClicks) {
+      await chrome.storage.local.set({
+        [STORAGE_KEYS.SKILLS]: nextSkills,
+        [STORAGE_KEYS.CELL_CLICKS]: nextCellClicks,
+        [STORAGE_KEYS.DAY_CLICKS]: nextDayClicks
+      });
+    } else {
+      await saveSkills(nextSkills);
+    }
+  } catch {
+    showStatus("Impossible de supprimer le skill.", "error");
+    return;
+  }
+
+  skills = nextSkills;
+  if (cleanedClicks) {
+    cellClicks = nextCellClicks;
+    dayClicks = nextDayClicks;
+  }
   if (activeSkillId === id) activeSkillId = null;
   if (editingId === id) editingId = null;
   if (confirmDeleteId === id) confirmDeleteId = null;
 
-  const prefix = `${id}::`;
-  let cleanedClicks = false;
-  for (const key of Object.keys(cellClicks)) {
-    if (key.startsWith(prefix)) {
-      delete cellClicks[key];
-      cleanedClicks = true;
-    }
-  }
-  for (const dayKey of Object.keys(dayClicks)) {
-    const dayMap = dayClicks[dayKey];
-    if (!dayMap || typeof dayMap !== "object") continue;
-    for (const key of Object.keys(dayMap)) {
-      if (key.startsWith(prefix)) {
-        delete dayMap[key];
-        cleanedClicks = true;
-      }
-    }
-    if (Object.keys(dayMap).length === 0) {
-      delete dayClicks[dayKey];
-    }
-  }
-
-  if (cleanedClicks) {
-    await chrome.storage.local.set({
-      [STORAGE_KEYS.SKILLS]: skills,
-      [STORAGE_KEYS.CELL_CLICKS]: cellClicks,
-      [STORAGE_KEYS.DAY_CLICKS]: dayClicks
-    });
-  } else {
-    await saveSkills();
-  }
-
   render();
+
+  const nextFocusSkill = skills[Math.min(removedIndex, skills.length - 1)];
+  if (nextFocusSkill) {
+    const nextBtn = elements.skillsTbody.querySelector(
+      `tr[data-id="${CSS.escape(nextFocusSkill.id)}"] button[data-action="toggle"]`
+    );
+    nextBtn?.focus();
+  } else {
+    elements.newSkillInput.focus();
+  }
+
   if (removed) {
     showStatus(`"${removed.name}" supprimé.`, "info");
   }
@@ -851,14 +1062,24 @@ elements.calendarDays.addEventListener("click", (event) => {
   selectDay(card.dataset.dateKey);
 });
 
-elements.skillsTbody.addEventListener("click", (event) => {
+function recordLinkActivation(event) {
   const link = event.target.closest(".platform-link");
-  if (link) {
-    const tr = link.closest("tr[data-id]");
-    const dateEl = link.parentElement?.querySelector(".cell-last-date");
-    if (tr?.dataset.id && link.dataset.platform && dateEl) {
-      recordApplication(tr.dataset.id, link.dataset.platform, dateEl);
-    }
+  if (!link) return false;
+  const tr = link.closest("tr[data-id]");
+  const dateEl = link.parentElement?.querySelector(".cell-last-date");
+  if (tr?.dataset.id && link.dataset.platform && dateEl) {
+    recordApplication(tr.dataset.id, link.dataset.platform, dateEl);
+  }
+  return true;
+}
+
+elements.skillsTbody.addEventListener("auxclick", (event) => {
+  if (event.button !== 1) return;
+  recordLinkActivation(event);
+});
+
+elements.skillsTbody.addEventListener("click", (event) => {
+  if (recordLinkActivation(event)) {
     return;
   }
 
@@ -918,12 +1139,53 @@ elements.loadMoreJobsBtn.addEventListener("click", showMoreJobs);
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
+
+  if (changes[STORAGE_KEYS.SKILLS]) {
+    const nextSkills = changes[STORAGE_KEYS.SKILLS].newValue;
+    const activeInput =
+      editingId && document.activeElement?.classList?.contains("skill-edit-input")
+        ? document.activeElement
+        : null;
+    const editDraft = activeInput
+      ? {
+          value: activeInput.value,
+          selectionStart: activeInput.selectionStart,
+          selectionEnd: activeInput.selectionEnd
+        }
+      : null;
+
+    skills = Array.isArray(nextSkills) ? nextSkills : [];
+    const ids = new Set(skills.map((s) => s.id));
+    if (activeSkillId && !ids.has(activeSkillId)) activeSkillId = null;
+    if (editingId && !ids.has(editingId)) editingId = null;
+    if (confirmDeleteId && !ids.has(confirmDeleteId)) confirmDeleteId = null;
+
+    render(editingId ? editDraft : null);
+  }
+
+  let datesDirty = false;
+  if (changes[STORAGE_KEYS.CELL_CLICKS]) {
+    const nextCellClicks = changes[STORAGE_KEYS.CELL_CLICKS].newValue;
+    cellClicks =
+      nextCellClicks && typeof nextCellClicks === "object" ? nextCellClicks : {};
+    datesDirty = true;
+  }
+  if (changes[STORAGE_KEYS.DAY_CLICKS]) {
+    const nextDayClicks = changes[STORAGE_KEYS.DAY_CLICKS].newValue;
+    dayClicks =
+      nextDayClicks && typeof nextDayClicks === "object" ? nextDayClicks : {};
+    datesDirty = true;
+  }
+  if (datesDirty && !changes[STORAGE_KEYS.SKILLS]) {
+    updateAllPlatformDates();
+  }
+
   if (changes[STORAGE_KEYS.LINKEDIN_JOBS]) {
     const nextList = changes[STORAGE_KEYS.LINKEDIN_JOBS].newValue;
     linkedinJobs = Array.isArray(nextList) ? nextList : [];
     updateJobsDbButton();
     if (isJobsDbOpen) {
-      renderJobsDbTable();
+      renderJobsDbTable(true);
     }
   }
 });

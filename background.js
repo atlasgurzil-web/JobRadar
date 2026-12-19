@@ -5,10 +5,13 @@ const JOB_STATUS_SENT = "envoyée";
 const MAX_STORED_JOBS = 500;
 const DETECTION_DELAY_MS = 250;
 const REVISIT_COOLDOWN_MS = 60000;
+const APPLY_CLICK_COOLDOWN_MS = 5000;
 
 const pendingTimersByTab = new Map();
 const inFlightJobByTab = new Map();
 const completedJobByTab = new Map();
+const retriedIncompleteJobByTab = new Map();
+const listenerInjectedTabs = new Set();
 let storageQueue = Promise.resolve();
 
 chrome.action.onClicked.addListener(() => {
@@ -25,13 +28,15 @@ function extractLinkedInJobId(rawUrl) {
     ) {
       return null;
     }
-    if (!parsed.pathname.startsWith("/jobs")) return null;
+    if (parsed.pathname !== "/jobs" && !parsed.pathname.startsWith("/jobs/")) {
+      return null;
+    }
 
     const paramId =
       parsed.searchParams.get("currentJobId") ||
       parsed.searchParams.get("selectedJobId") ||
       parsed.searchParams.get("jobId");
-    if (paramId) return paramId;
+    if (paramId && /^\d+$/.test(paramId)) return paramId;
 
     const viewMatch = parsed.pathname.match(/\/jobs\/view\/(?:[^/]*-)?(\d+)/);
     return viewMatch ? viewMatch[1] : null;
@@ -62,31 +67,35 @@ function clearPendingTimer(tabId) {
 }
 
 async function extractJobFromLinkedInPage(expectedJobId) {
-  const TITLE_SELECTORS = [
+  const TOP_TITLE_SELECTORS = [
     ".job-details-jobs-unified-top-card__job-title h1",
     ".job-details-jobs-unified-top-card__job-title",
     ".jobs-unified-top-card__job-title h1",
     ".jobs-unified-top-card__job-title",
     "h2.top-card-layout__title",
     "h1.topcard__title",
-    '[class*="job-details-jobs-unified-top-card"] h1',
-    '[class*="job-title"] h1',
-    '[class*="job-title"]',
-    ".scaffold-layout__detail h1",
-    ".scaffold-layout__detail h2"
+    '[class*="job-details-jobs-unified-top-card"] h1'
   ];
 
-  const COMPANY_SELECTORS = [
+  const SCOPED_TITLE_SELECTORS = [
+    '[class*="job-title"] h1',
+    "h1"
+  ];
+
+  const TOP_COMPANY_SELECTORS = [
     ".job-details-jobs-unified-top-card__company-name a",
     ".job-details-jobs-unified-top-card__company-name",
     ".jobs-unified-top-card__company-name a",
     ".jobs-unified-top-card__company-name",
     "a.topcard__org-name-link",
     ".topcard__flavor--black-link",
-    '[class*="job-details-jobs-unified-top-card"] a[href*="/company/"]',
+    '[class*="job-details-jobs-unified-top-card"] a[href*="/company/"]'
+  ];
+
+  const SCOPED_COMPANY_SELECTORS = [
     '[class*="company-name"] a',
     '[class*="company-name"]',
-    '.scaffold-layout__detail a[href*="/company/"]'
+    'a[href*="/company/"]'
   ];
 
   const readFirstText = (root, selectors) => {
@@ -99,14 +108,38 @@ async function extractJobFromLinkedInPage(expectedJobId) {
     return "";
   };
 
+  const isViewJobPage = () => /\/jobs\/view\//.test(window.location.pathname);
+
+  const getDetailRoot = () => {
+    const detailPane = document.querySelector(
+      ".scaffold-layout__detail, .jobs-details__main-content, .job-details-jobs-unified-top-card__container--two-pane, .jobs-unified-top-card"
+    );
+    if (detailPane) return detailPane;
+    if (isViewJobPage()) {
+      return document.querySelector(".jobs-details, .job-view-layout, main");
+    }
+    return null;
+  };
+
+  const readTitle = (detailRoot) =>
+    readFirstText(detailRoot || document, TOP_TITLE_SELECTORS) ||
+    readFirstText(detailRoot, SCOPED_TITLE_SELECTORS);
+
+  const readCompany = (detailRoot) =>
+    readFirstText(detailRoot || document, TOP_COMPANY_SELECTORS) ||
+    readFirstText(detailRoot, SCOPED_COMPANY_SELECTORS);
+
   const getCurrentPageJobId = () => {
     try {
       const parsed = new URL(window.location.href);
+      if (parsed.pathname !== "/jobs" && !parsed.pathname.startsWith("/jobs/")) {
+        return null;
+      }
       const paramId =
         parsed.searchParams.get("currentJobId") ||
         parsed.searchParams.get("selectedJobId") ||
         parsed.searchParams.get("jobId");
-      if (paramId) return paramId;
+      if (paramId && /^\d+$/.test(paramId)) return paramId;
       const match = parsed.pathname.match(/\/jobs\/view\/(?:[^/]*-)?(\d+)/);
       return match ? match[1] : null;
     } catch {
@@ -114,12 +147,15 @@ async function extractJobFromLinkedInPage(expectedJobId) {
     }
   };
 
-  const getRenderedDetailJobId = () => {
-    const link = document.querySelector(
-      '.job-details-jobs-unified-top-card__job-title a[href*="/jobs/view/"], ' +
-        '.jobs-unified-top-card__job-title a[href*="/jobs/view/"], ' +
-        '[class*="job-title"] a[href*="/jobs/view/"]'
-    );
+  const getRenderedDetailJobId = (detailRoot) => {
+    const link =
+      document.querySelector(
+        '.job-details-jobs-unified-top-card__job-title a[href*="/jobs/view/"], ' +
+          '.jobs-unified-top-card__job-title a[href*="/jobs/view/"]'
+      ) ||
+      detailRoot?.querySelector(
+        '[class*="job-title"] a[href*="/jobs/view/"], h1 a[href*="/jobs/view/"]'
+      );
     const href = link?.getAttribute("href");
     if (!href) return null;
     const match = href.match(/\/jobs\/view\/(?:[^/]*-)?(\d+)/);
@@ -174,11 +210,12 @@ async function extractJobFromLinkedInPage(expectedJobId) {
       return { stale: true };
     }
 
-    const detailJobId = getRenderedDetailJobId();
+    const detailRoot = getDetailRoot();
+    const detailJobId = getRenderedDetailJobId(detailRoot);
     const isDetailSynced = !detailJobId || detailJobId === expectedJobId;
 
-    const detailTitle = isDetailSynced ? readFirstText(document, TITLE_SELECTORS) : "";
-    const detailCompany = isDetailSynced ? readFirstText(document, COMPANY_SELECTORS) : "";
+    const detailTitle = isDetailSynced ? readTitle(detailRoot) : "";
+    const detailCompany = isDetailSynced ? readCompany(detailRoot) : "";
     const cardInfo = readFromJobCard(expectedJobId);
 
     const title = detailTitle || cardInfo.title;
@@ -201,11 +238,17 @@ async function extractJobFromLinkedInPage(expectedJobId) {
     return { stale: true };
   }
 
+  const finalDetailRoot = getDetailRoot();
+  const finalDetailJobId = getRenderedDetailJobId(finalDetailRoot);
+  const isFinalDetailSynced =
+    !finalDetailJobId || finalDetailJobId === expectedJobId;
   const cardFallback = readFromJobCard(expectedJobId);
-  let fallbackTitle = readFirstText(document, TITLE_SELECTORS) || cardFallback.title;
-  let fallbackCompany = readFirstText(document, COMPANY_SELECTORS) || cardFallback.company;
+  const detailFallbackTitle = isFinalDetailSynced ? readTitle(finalDetailRoot) : "";
+  const detailFallbackCompany = isFinalDetailSynced ? readCompany(finalDetailRoot) : "";
+  let fallbackTitle = detailFallbackTitle || cardFallback.title;
+  let fallbackCompany = detailFallbackCompany || cardFallback.company;
 
-  if (!fallbackTitle || !fallbackCompany) {
+  if ((!fallbackTitle || !fallbackCompany) && isViewJobPage()) {
     const fromDocTitle = readFromDocumentTitle();
     if (!fallbackTitle) fallbackTitle = fromDocTitle.title;
     if (!fallbackCompany) fallbackCompany = fromDocTitle.company;
@@ -222,8 +265,26 @@ async function extractJobFromLinkedInPage(expectedJobId) {
   };
 }
 
+function runQueuedStorageTask(taskFn) {
+  const task = storageQueue.then(taskFn);
+  storageQueue = task.catch(() => {});
+  return task;
+}
+
+function trimStoredJobs(list) {
+  if (list.length <= MAX_STORED_JOBS) return;
+  for (let i = list.length - 1; i >= 0 && list.length > MAX_STORED_JOBS; i -= 1) {
+    if (list[i]?.status !== JOB_STATUS_SENT) {
+      list.splice(i, 1);
+    }
+  }
+  if (list.length > MAX_STORED_JOBS) {
+    list.length = MAX_STORED_JOBS;
+  }
+}
+
 function enqueueJobSave(jobId, jobInfo) {
-  storageQueue = storageQueue.then(async () => {
+  return runQueuedStorageTask(async () => {
     const data = await chrome.storage.local.get([LINKEDIN_JOBS_STORAGE_KEY]);
     const list = Array.isArray(data[LINKEDIN_JOBS_STORAGE_KEY])
       ? data[LINKEDIN_JOBS_STORAGE_KEY]
@@ -233,8 +294,8 @@ function enqueueJobSave(jobId, jobInfo) {
     const canonicalUrl = buildCanonicalJobUrl(jobId, jobInfo.url);
     const existingIndex = list.findIndex((item) => item.jobId === jobId);
 
-    if (existingIndex === 0) {
-      const prev = list[0];
+    if (existingIndex !== -1) {
+      const prev = list[existingIndex];
       const hasNewTitle = Boolean(jobInfo.title && !prev.title);
       const hasNewCompany = Boolean(jobInfo.company && !prev.company);
       const needsUrlCleanup = Boolean(canonicalUrl && prev.url !== canonicalUrl);
@@ -255,6 +316,10 @@ function enqueueJobSave(jobId, jobInfo) {
     let entry;
     if (existingIndex !== -1) {
       const prev = list[existingIndex];
+      const wasMetadataEmpty =
+        !prev.title &&
+        !prev.company &&
+        now - (prev.firstSeenAt || prev.detectedAt || now) < REVISIT_COOLDOWN_MS;
       entry = {
         ...prev,
         jobId,
@@ -264,7 +329,7 @@ function enqueueJobSave(jobId, jobInfo) {
         status: prev.status || JOB_STATUS_VIEWED,
         firstSeenAt: prev.firstSeenAt || prev.detectedAt || now,
         lastSeenAt: now,
-        visitCount: (prev.visitCount || 1) + 1
+        visitCount: wasMetadataEmpty ? prev.visitCount || 1 : (prev.visitCount || 1) + 1
       };
       list.splice(existingIndex, 1);
     } else {
@@ -281,20 +346,20 @@ function enqueueJobSave(jobId, jobInfo) {
     }
 
     list.unshift(entry);
-    if (list.length > MAX_STORED_JOBS) {
-      list.length = MAX_STORED_JOBS;
-    }
+    trimStoredJobs(list);
 
     await chrome.storage.local.set({
       [LINKEDIN_JOBS_STORAGE_KEY]: list
     });
   });
-
-  return storageQueue;
 }
 
 function enqueueJobApplyClick(jobId, applyType, rawUrl) {
-  storageQueue = storageQueue.then(async () => {
+  if (applyType !== "easy_apply" && applyType !== "external_apply") {
+    return Promise.resolve();
+  }
+
+  return runQueuedStorageTask(async () => {
     const data = await chrome.storage.local.get([LINKEDIN_JOBS_STORAGE_KEY]);
     const list = Array.isArray(data[LINKEDIN_JOBS_STORAGE_KEY])
       ? data[LINKEDIN_JOBS_STORAGE_KEY]
@@ -308,12 +373,21 @@ function enqueueJobApplyClick(jobId, applyType, rawUrl) {
     let entry;
     if (existingIndex !== -1) {
       const prev = list[existingIndex];
-      const nextStatus =
-        prev.status === JOB_STATUS_SENT ? JOB_STATUS_SENT : JOB_STATUS_UNCERTAIN;
+      if (prev.status === JOB_STATUS_SENT) {
+        return;
+      }
+      const isDuplicateClick =
+        prev.status === JOB_STATUS_UNCERTAIN &&
+        prev.applyType === normalizedType &&
+        (!canonicalUrl || prev.url === canonicalUrl) &&
+        now - (prev.lastApplyClickAt || 0) < APPLY_CLICK_COOLDOWN_MS;
+      if (isDuplicateClick) {
+        return;
+      }
       entry = {
         ...prev,
         url: canonicalUrl || prev.url || "",
-        status: nextStatus,
+        status: JOB_STATUS_UNCERTAIN,
         applyType: normalizedType,
         lastSeenAt: now,
         lastApplyClickAt: now
@@ -335,20 +409,16 @@ function enqueueJobApplyClick(jobId, applyType, rawUrl) {
     }
 
     list.unshift(entry);
-    if (list.length > MAX_STORED_JOBS) {
-      list.length = MAX_STORED_JOBS;
-    }
+    trimStoredJobs(list);
 
     await chrome.storage.local.set({
       [LINKEDIN_JOBS_STORAGE_KEY]: list
     });
   });
-
-  return storageQueue;
 }
 
 function enqueueJobConfirmed(jobId, rawUrl) {
-  storageQueue = storageQueue.then(async () => {
+  return runQueuedStorageTask(async () => {
     const data = await chrome.storage.local.get([LINKEDIN_JOBS_STORAGE_KEY]);
     const list = Array.isArray(data[LINKEDIN_JOBS_STORAGE_KEY])
       ? data[LINKEDIN_JOBS_STORAGE_KEY]
@@ -361,12 +431,20 @@ function enqueueJobConfirmed(jobId, rawUrl) {
     let entry;
     if (existingIndex !== -1) {
       const prev = list[existingIndex];
+      if (
+        prev.status === JOB_STATUS_SENT &&
+        Boolean(prev.appliedAt) &&
+        Boolean(prev.applyType) &&
+        (!canonicalUrl || prev.url === canonicalUrl)
+      ) {
+        return;
+      }
       entry = {
         ...prev,
         url: canonicalUrl || prev.url || "",
         status: JOB_STATUS_SENT,
         applyType: prev.applyType || "simplifiée",
-        appliedAt: now,
+        appliedAt: prev.appliedAt || now,
         lastSeenAt: now
       };
       list.splice(existingIndex, 1);
@@ -386,16 +464,12 @@ function enqueueJobConfirmed(jobId, rawUrl) {
     }
 
     list.unshift(entry);
-    if (list.length > MAX_STORED_JOBS) {
-      list.length = MAX_STORED_JOBS;
-    }
+    trimStoredJobs(list);
 
     await chrome.storage.local.set({
       [LINKEDIN_JOBS_STORAGE_KEY]: list
     });
   });
-
-  return storageQueue;
 }
 
 async function detectAndStoreJob(tabId, expectedJobId) {
@@ -418,7 +492,14 @@ async function detectAndStoreJob(tabId, expectedJobId) {
     }
 
     await enqueueJobSave(expectedJobId, jobInfo);
-    completedJobByTab.set(tabId, expectedJobId);
+    if (jobInfo.title && jobInfo.company) {
+      completedJobByTab.set(tabId, expectedJobId);
+      retriedIncompleteJobByTab.delete(tabId);
+    } else if (retriedIncompleteJobByTab.get(tabId) === expectedJobId) {
+      completedJobByTab.set(tabId, expectedJobId);
+    } else {
+      retriedIncompleteJobByTab.set(tabId, expectedJobId);
+    }
   } catch (error) {
     console.warn("[Skills Manager] Détection LinkedIn ignorée :", error?.message || error);
   } finally {
@@ -453,7 +534,10 @@ function isLinkedInJobsPage(rawUrl) {
     const isLinkedInHost =
       parsed.hostname === "linkedin.com" ||
       parsed.hostname.endsWith(".linkedin.com");
-    return isLinkedInHost && parsed.pathname.startsWith("/jobs");
+    return (
+      isLinkedInHost &&
+      (parsed.pathname === "/jobs" || parsed.pathname.startsWith("/jobs/"))
+    );
   } catch {
     return false;
   }
@@ -467,6 +551,24 @@ function attachEasyApplyClickListener() {
 
   const normalizeText = (value) =>
     (value || "").replace(/\s+/g, " ").trim().toLowerCase();
+
+  const getCurrentPageJobId = () => {
+    try {
+      const parsed = new URL(window.location.href);
+      if (parsed.pathname !== "/jobs" && !parsed.pathname.startsWith("/jobs/")) {
+        return null;
+      }
+      const paramId =
+        parsed.searchParams.get("currentJobId") ||
+        parsed.searchParams.get("selectedJobId") ||
+        parsed.searchParams.get("jobId");
+      if (paramId && /^\d+$/.test(paramId)) return paramId;
+      const match = parsed.pathname.match(/\/jobs\/view\/(?:[^/]*-)?(\d+)/);
+      return match ? match[1] : null;
+    } catch {
+      return null;
+    }
+  };
 
   let bannerTimerId = null;
 
@@ -561,21 +663,15 @@ function attachEasyApplyClickListener() {
     labels.some((label) => value === label || value.startsWith(`${label} `));
 
   const detectApplyType = (element) => {
-    if (isSearchFilterElement(element)) {
+    if (
+      isSearchFilterElement(element) ||
+      element.closest('[role="dialog"], .artdeco-modal, .jobs-easy-apply-modal')
+    ) {
       return null;
     }
 
     const ariaLabel = normalizeText(element.getAttribute("aria-label"));
-    const visibleText = normalizeText(element.innerText || element.textContent);
-
-    if (
-      ariaLabel.includes("filter") ||
-      ariaLabel.includes("filtre") ||
-      visibleText.includes("filter") ||
-      visibleText.includes("filtre")
-    ) {
-      return null;
-    }
+    const visibleText = normalizeText(element.textContent);
 
     const easyApplyLabels = ["easy apply", "candidature simplifiée"];
     if (
@@ -605,10 +701,11 @@ function attachEasyApplyClickListener() {
     }
 
     const ariaLabel = normalizeText(element.getAttribute("aria-label"));
-    const visibleText = normalizeText(element.innerText || element.textContent);
+    const visibleText = normalizeText(element.textContent);
     const submitLabels = [
       "submit application",
       "envoyer la candidature",
+      "envoyer ma candidature",
       "soumettre la candidature"
     ];
 
@@ -618,7 +715,7 @@ function attachEasyApplyClickListener() {
     );
   };
 
-  const hasConfirmationOnPage = () => {
+  const hasConfirmationOnPage = (preExistingToasts) => {
     const confirmationTexts = [
       "your application was sent",
       "application submitted",
@@ -626,25 +723,33 @@ function attachEasyApplyClickListener() {
       "candidature envoyée"
     ];
 
-    const containers = document.querySelectorAll(
-      '[role="dialog"], .artdeco-modal, .artdeco-toast-item, .artdeco-inline-feedback--success, .jobs-s-apply, .jobs-apply-button--top-card'
+    const feedbackContainers = document.querySelectorAll(
+      '[role="dialog"], .artdeco-modal, .artdeco-inline-feedback--success, .jobs-s-apply, .jobs-apply-button--top-card'
     );
-    for (const node of containers) {
-      const text = normalizeText(node.innerText || node.textContent);
+    for (const node of feedbackContainers) {
+      const text = normalizeText(node.textContent);
       if (confirmationTexts.some((phrase) => text.includes(phrase))) {
         return true;
       }
     }
 
-    const detailArea = document.querySelector(
-      ".scaffold-layout__detail, .jobs-details__main-content, .jobs-unified-top-card, .job-details-jobs-unified-top-card__container--two-pane"
+    const toasts = document.querySelectorAll(".artdeco-toast-item");
+    for (const toast of toasts) {
+      if (preExistingToasts.has(toast)) {
+        continue;
+      }
+      const text = normalizeText(toast.textContent);
+      if (confirmationTexts.some((phrase) => text.includes(phrase))) {
+        return true;
+      }
+    }
+
+    const statusNodes = document.querySelectorAll(
+      ".artdeco-inline-feedback--success, .jobs-s-apply"
     );
-    if (detailArea) {
-      const detailText = normalizeText(detailArea.innerText || detailArea.textContent);
-      if (
-        detailText.includes("candidature envoyée") ||
-        /\bapplied\b/.test(detailText)
-      ) {
+    for (const node of statusNodes) {
+      const text = normalizeText(node.textContent);
+      if (/\bapplied\b/.test(text)) {
         return true;
       }
     }
@@ -661,25 +766,35 @@ function attachEasyApplyClickListener() {
     confirmCheckTimers = [];
   };
 
-  const scheduleConfirmationCheck = (submitUrl) => {
+  const scheduleConfirmationCheck = (submitUrl, expectedJobId) => {
     clearConfirmChecks();
+    const preExistingToasts = new Set(
+      document.querySelectorAll(".artdeco-toast-item")
+    );
     let confirmed = false;
 
     const runCheck = () => {
-      if (confirmed || !hasConfirmationOnPage()) {
+      if (confirmed) {
+        return;
+      }
+      const currentJobId = getCurrentPageJobId();
+      if (!currentJobId || currentJobId !== expectedJobId) {
+        clearConfirmChecks();
+        return;
+      }
+      if (!hasConfirmationOnPage(preExistingToasts)) {
         return;
       }
       confirmed = true;
       clearConfirmChecks();
 
       showApplyBanner("confirmed");
-      console.log("[Skills Manager] Candidature simplifiée confirmée et enregistrée.");
 
       if (typeof chrome !== "undefined" && chrome.runtime?.id) {
         chrome.runtime
           .sendMessage({
             type: "APPLICATION_CONFIRMED",
-            url: submitUrl || window.location.href,
+            url: submitUrl,
             timestamp: Date.now()
           })
           .catch(() => {
@@ -688,7 +803,7 @@ function attachEasyApplyClickListener() {
       }
     };
 
-    for (const delayMs of [600, 1500, 3000]) {
+    for (const delayMs of [600, 1500, 3000, 5000]) {
       confirmCheckTimers.push(setTimeout(runCheck, delayMs));
     }
   };
@@ -705,8 +820,13 @@ function attachEasyApplyClickListener() {
         return;
       }
 
+      const currentJobId = getCurrentPageJobId();
+      if (!currentJobId) {
+        return;
+      }
+
       if (isEasyApplySubmitButton(clickedElement)) {
-        scheduleConfirmationCheck(window.location.href);
+        scheduleConfirmationCheck(window.location.href, currentJobId);
         return;
       }
 
@@ -716,7 +836,6 @@ function attachEasyApplyClickListener() {
       }
 
       showApplyBanner(applyType);
-      console.log(`[Skills Manager] Clic détecté (${applyType}).`);
 
       if (typeof chrome !== "undefined" && chrome.runtime?.id) {
         chrome.runtime
@@ -736,7 +855,7 @@ function attachEasyApplyClickListener() {
 }
 
 async function ensureEasyApplyListener(tabId, rawUrl) {
-  if (!isLinkedInJobsPage(rawUrl)) {
+  if (!isLinkedInJobsPage(rawUrl) || listenerInjectedTabs.has(tabId)) {
     return;
   }
   try {
@@ -744,6 +863,7 @@ async function ensureEasyApplyListener(tabId, rawUrl) {
       target: { tabId },
       func: attachEasyApplyClickListener
     });
+    listenerInjectedTabs.add(tabId);
   } catch {
     // Ignore si l'onglet n'est pas encore accessible
   }
@@ -752,13 +872,12 @@ async function ensureEasyApplyListener(tabId, rawUrl) {
 async function detectExistingLinkedInTab() {
   try {
     const tabs = await chrome.tabs.query({ url: "https://*.linkedin.com/jobs/*" });
-    for (const tab of tabs) {
-      if (tab?.id && tab.url) {
-        ensureEasyApplyListener(tab.id, tab.url);
-      }
+    const liveTabs = tabs.filter((tab) => tab?.id && tab.url && !tab.discarded);
+    for (const tab of liveTabs) {
+      ensureEasyApplyListener(tab.id, tab.url);
     }
-    const activeOrFirst = tabs.find((t) => t.active) || tabs[0];
-    if (!activeOrFirst?.id || !activeOrFirst.url) return;
+    const activeOrFirst = liveTabs.find((t) => t.active) || liveTabs[0];
+    if (!activeOrFirst) return;
     const jobId = extractLinkedInJobId(activeOrFirst.url);
     if (jobId) {
       scheduleDetection(activeOrFirst.id, jobId);
@@ -769,8 +888,12 @@ async function detectExistingLinkedInTab() {
 }
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.status === "loading" && !changeInfo.url) {
-    completedJobByTab.delete(tabId);
+  if (changeInfo.status === "loading") {
+    listenerInjectedTabs.delete(tabId);
+    if (!changeInfo.url) {
+      completedJobByTab.delete(tabId);
+      retriedIncompleteJobByTab.delete(tabId);
+    }
     return;
   }
 
@@ -789,11 +912,13 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     clearPendingTimer(tabId);
     inFlightJobByTab.delete(tabId);
     completedJobByTab.delete(tabId);
+    retriedIncompleteJobByTab.delete(tabId);
     return;
   }
 
   if (changeInfo.url && completedJobByTab.get(tabId) !== jobId) {
     completedJobByTab.delete(tabId);
+    retriedIncompleteJobByTab.delete(tabId);
   }
 
   scheduleDetection(tabId, jobId);
@@ -802,6 +927,9 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   try {
     const tab = await chrome.tabs.get(tabId);
+    if (tab?.discarded) {
+      return;
+    }
     if (isLinkedInJobsPage(tab?.url)) {
       ensureEasyApplyListener(tabId, tab.url);
     }
@@ -818,6 +946,8 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   clearPendingTimer(tabId);
   inFlightJobByTab.delete(tabId);
   completedJobByTab.delete(tabId);
+  retriedIncompleteJobByTab.delete(tabId);
+  listenerInjectedTabs.delete(tabId);
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -828,36 +958,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
-  const targetUrl = message.url || sender?.tab?.url || "";
+  if (sender?.id !== chrome.runtime.id || !isLinkedInJobsPage(sender?.tab?.url)) {
+    return false;
+  }
+
+  const targetUrl = message.url || sender.tab.url;
+  if (!isLinkedInJobsPage(targetUrl)) {
+    return false;
+  }
+
   const jobId = extractLinkedInJobId(targetUrl);
+  if (!jobId) {
+    sendResponse({ received: false });
+    return false;
+  }
 
   if (message.type === "APPLICATION_CONFIRMED") {
-    if (jobId) {
-      enqueueJobConfirmed(jobId, targetUrl).catch((error) => {
-        console.warn("[Skills Manager] Confirmation candidature ignorée :", error?.message || error);
-      });
-    }
-    console.log("[Skills Manager] Candidature confirmée :", {
-      jobId,
-      tabId: sender?.tab?.id ?? null,
-      url: targetUrl
+    enqueueJobConfirmed(jobId, targetUrl).catch((error) => {
+      console.warn("[Skills Manager] Confirmation candidature ignorée :", error?.message || error);
     });
     sendResponse({ received: true });
     return false;
   }
 
-  if (jobId) {
-    enqueueJobApplyClick(jobId, message.applyType, targetUrl).catch((error) => {
-      console.warn("[Skills Manager] Mise à jour clic candidature ignorée :", error?.message || error);
-    });
+  if (message.applyType !== "easy_apply" && message.applyType !== "external_apply") {
+    sendResponse({ received: false });
+    return false;
   }
 
-  console.log("[Skills Manager] Message candidature reçu :", {
-    applyType: message.applyType || "",
-    jobId,
-    tabId: sender?.tab?.id ?? null,
-    url: targetUrl
+  enqueueJobApplyClick(jobId, message.applyType, targetUrl).catch((error) => {
+    console.warn("[Skills Manager] Mise à jour clic candidature ignorée :", error?.message || error);
   });
+
   sendResponse({ received: true });
   return false;
 });
