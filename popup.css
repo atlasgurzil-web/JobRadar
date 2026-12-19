@@ -13,7 +13,7 @@
   --link-border: #bfdbfe;
   --link-text: #1d4ed8;
   --link-hover-bg: #dbeafe;
-  --danger: #dc2626;
+  --danger: #b91c1c;
   --danger-bg: #fef2f2;
   --success: #15803d;
   --success-bg: #f0fdf4;
@@ -166,7 +166,7 @@ button {
 button:focus-visible,
 input:focus-visible,
 a:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
   box-shadow: var(--focus-ring);
 }
 
@@ -427,7 +427,7 @@ input[type="text"] {
 }
 
 .btn-action-confirm-danger:hover {
-  background: #b91c1c;
+  background: #991b1b;
 }
 
 .confirm-delete-text {
