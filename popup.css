@@ -150,6 +150,23 @@ body {
   border-color: #86efac;
 }
 
+.jobs-db-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jobs-filter-btn.active {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+.jobs-filter-btn.active:hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
 .jobs-load-more-btn {
   align-self: center;
 }

@@ -64,6 +64,13 @@
         <button id="back-to-skills-btn" type="button" class="btn-secondary">← Retour</button>
       </header>
 
+      <div id="jobs-db-filters" class="jobs-db-filters" role="group" aria-label="Filtrer les offres par statut">
+        <button type="button" class="btn-action jobs-filter-btn active" data-filter="all" aria-pressed="true">Toutes (0)</button>
+        <button type="button" class="btn-action jobs-filter-btn" data-filter="consultée" aria-pressed="false">Consultées (0)</button>
+        <button type="button" class="btn-action jobs-filter-btn" data-filter="envoyée" aria-pressed="false">Envoyées (0)</button>
+        <button type="button" class="btn-action jobs-filter-btn" data-filter="incertaine" aria-pressed="false">Incertaines (0)</button>
+      </div>
+
       <div class="table-wrap">
         <table class="jobs-db-table" aria-label="Base d'offres LinkedIn">
           <thead>

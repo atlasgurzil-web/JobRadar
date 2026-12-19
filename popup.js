@@ -7,6 +7,12 @@ const STORAGE_KEYS = {
 };
 
 const JOBS_DB_PAGE_SIZE = 50;
+const JOBS_FILTER_LABELS = {
+  all: "Toutes",
+  "consultée": "Consultées",
+  "envoyée": "Envoyées",
+  incertaine: "Incertaines"
+};
 const MAX_DAY_CLICKS_DAYS = 180;
 
 const WEEKDAY_FORMATTER = new Intl.DateTimeFormat("fr-FR", { weekday: "short" });
@@ -82,6 +88,7 @@ let cellClicks = {};
 let dayClicks = {};
 let linkedinJobs = [];
 let isJobsDbOpen = false;
+let activeJobsFilter = "all";
 let visibleJobsCount = JOBS_DB_PAGE_SIZE;
 let activeSkillId = null;
 let editingId = null;
@@ -100,6 +107,7 @@ const elements = {
   openJobsDbBtn: document.getElementById("open-jobs-db-btn"),
   backToSkillsBtn: document.getElementById("back-to-skills-btn"),
   jobsDbTitle: document.getElementById("jobs-db-title"),
+  jobsDbFilters: document.getElementById("jobs-db-filters"),
   jobsDbTbody: document.getElementById("jobs-db-tbody"),
   jobsDbEmpty: document.getElementById("jobs-db-empty"),
   loadMoreJobsBtn: document.getElementById("load-more-jobs-btn"),
@@ -400,7 +408,33 @@ function updateJobsDbButton() {
   elements.openJobsDbBtn.textContent = `Base d'offres (${linkedinJobs.length})`;
 }
 
+function updateJobsFilterButtons(counts) {
+  for (const btn of elements.jobsDbFilters.children) {
+    const filter = btn.dataset.filter;
+    if (!Object.prototype.hasOwnProperty.call(JOBS_FILTER_LABELS, filter)) continue;
+    const isSelected = activeJobsFilter === filter;
+    const nextText = `${JOBS_FILTER_LABELS[filter]} (${counts[filter] ?? 0})`;
+    if (btn.textContent !== nextText) {
+      btn.textContent = nextText;
+    }
+    const nextPressed = String(isSelected);
+    if (btn.getAttribute("aria-pressed") !== nextPressed) {
+      btn.setAttribute("aria-pressed", nextPressed);
+    }
+    btn.classList.toggle("active", isSelected);
+  }
+}
+
+function setJobsFilter(filter) {
+  if (!Object.prototype.hasOwnProperty.call(JOBS_FILTER_LABELS, filter)) return;
+  if (activeJobsFilter === filter) return;
+  activeJobsFilter = filter;
+  visibleJobsCount = JOBS_DB_PAGE_SIZE;
+  renderJobsDbTable();
+}
+
 function openJobsDb() {
+  activeJobsFilter = "all";
   visibleJobsCount = JOBS_DB_PAGE_SIZE;
   isJobsDbOpen = true;
   elements.skillsView.hidden = true;
@@ -502,10 +536,41 @@ function updateJobsDbRow(tr, job, now) {
 }
 
 function renderJobsDbTable(preserveDom = false) {
-  elements.jobsDbTitle.textContent = `Base d'offres LinkedIn (${linkedinJobs.length})`;
+  const counts = {
+    all: linkedinJobs.length,
+    "consultée": 0,
+    "envoyée": 0,
+    incertaine: 0
+  };
+  const visibleJobs = [];
+  let filteredTotal = 0;
 
-  if (linkedinJobs.length === 0) {
+  for (const job of linkedinJobs) {
+    const status = job.status || "consultée";
+    if (Object.prototype.hasOwnProperty.call(counts, status)) {
+      counts[status] += 1;
+    }
+    if (activeJobsFilter === "all" || status === activeJobsFilter) {
+      if (visibleJobs.length < visibleJobsCount) {
+        visibleJobs.push(job);
+      }
+      filteredTotal += 1;
+    }
+  }
+
+  updateJobsFilterButtons(counts);
+
+  elements.jobsDbTitle.textContent =
+    activeJobsFilter === "all"
+      ? `Base d'offres LinkedIn (${linkedinJobs.length})`
+      : `Base d'offres LinkedIn (${filteredTotal} / ${linkedinJobs.length})`;
+
+  if (filteredTotal === 0) {
     elements.jobsDbTbody.innerHTML = "";
+    elements.jobsDbEmpty.textContent =
+      linkedinJobs.length === 0
+        ? "Aucune offre LinkedIn enregistrée pour le moment."
+        : `Aucune offre avec le statut « ${activeJobsFilter} ».`;
     elements.jobsDbEmpty.hidden = false;
     elements.loadMoreJobsBtn.hidden = true;
     return;
@@ -513,7 +578,6 @@ function renderJobsDbTable(preserveDom = false) {
 
   elements.jobsDbEmpty.hidden = true;
   const now = new Date();
-  const visibleJobs = linkedinJobs.slice(0, visibleJobsCount);
 
   if (preserveDom && elements.jobsDbTbody.children.length > 0) {
     const focusedJobId =
@@ -563,7 +627,7 @@ function renderJobsDbTable(preserveDom = false) {
     elements.jobsDbTbody.appendChild(fragment);
   }
 
-  const remaining = linkedinJobs.length - visibleJobs.length;
+  const remaining = filteredTotal - visibleJobs.length;
   if (remaining > 0) {
     elements.loadMoreJobsBtn.textContent = `Afficher plus (${remaining} restantes)`;
     elements.loadMoreJobsBtn.hidden = false;
@@ -1135,6 +1199,11 @@ elements.nextMonthBtn.addEventListener("click", () => changeMonth(1));
 elements.todayBtn.addEventListener("click", goToToday);
 elements.openJobsDbBtn.addEventListener("click", openJobsDb);
 elements.backToSkillsBtn.addEventListener("click", closeJobsDb);
+elements.jobsDbFilters.addEventListener("click", (event) => {
+  const btn = event.target.closest("button[data-filter]");
+  if (!btn) return;
+  setJobsFilter(btn.dataset.filter);
+});
 elements.loadMoreJobsBtn.addEventListener("click", showMoreJobs);
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
