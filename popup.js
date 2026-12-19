@@ -8,6 +8,7 @@ const STORAGE_KEYS = {
 
 const JOBS_DB_PAGE_SIZE = 50;
 const MAX_DAY_CLICKS_DAYS = 180;
+const MAX_DOCUMENT_LABEL_LENGTH = 60;
 
 const WEEKDAY_FORMATTER = new Intl.DateTimeFormat("fr-FR", { weekday: "short" });
 const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat("fr-FR", {
@@ -83,6 +84,9 @@ let dayClicks = {};
 let linkedinJobs = [];
 let isJobsDbOpen = false;
 let visibleJobsCount = JOBS_DB_PAGE_SIZE;
+let editingJobDocsId = null;
+let savingJobDocsId = null;
+let hasPendingJobsDbRender = false;
 let activeSkillId = null;
 let editingId = null;
 let confirmDeleteId = null;
@@ -355,8 +359,217 @@ function openJobsDb() {
   renderJobsDbTable();
 }
 
+function normalizeDocumentLabel(value) {
+  if (typeof value !== "string") return "";
+  return value.replace(/\s+/g, " ").trim().slice(0, MAX_DOCUMENT_LABEL_LENGTH);
+}
+
+function populateJobDocsCell(docsTd, job) {
+  docsTd.innerHTML = "";
+
+  if (!job.jobId) {
+    docsTd.textContent = "—";
+    return;
+  }
+
+  if (editingJobDocsId === job.jobId) {
+    const isSaving = savingJobDocsId === job.jobId;
+    const editor = document.createElement("div");
+    editor.className = "jobs-docs-edit";
+
+    const cvInput = document.createElement("input");
+    cvInput.type = "text";
+    cvInput.className = "jobs-docs-input";
+    cvInput.dataset.field = "cv";
+    cvInput.value = job.cvLabel || "";
+    cvInput.placeholder = "CV (label court)";
+    cvInput.maxLength = MAX_DOCUMENT_LABEL_LENGTH;
+    cvInput.setAttribute("aria-label", "Nom ou label du CV");
+    cvInput.disabled = isSaving;
+
+    const coverInput = document.createElement("input");
+    coverInput.type = "text";
+    coverInput.className = "jobs-docs-input";
+    coverInput.dataset.field = "cover";
+    coverInput.value = job.coverLetterLabel || "";
+    coverInput.placeholder = "Lettre (label court)";
+    coverInput.maxLength = MAX_DOCUMENT_LABEL_LENGTH;
+    coverInput.setAttribute("aria-label", "Nom ou label de la lettre");
+    coverInput.disabled = isSaving;
+
+    const actions = document.createElement("div");
+    actions.className = "jobs-docs-actions";
+
+    const saveBtn = createActionButton("✓", "Enregistrer", "icon-btn confirm", "save-docs");
+    saveBtn.disabled = isSaving;
+    const cancelBtn = createActionButton("✕", "Annuler", "icon-btn", "cancel-docs");
+    cancelBtn.disabled = isSaving;
+
+    actions.append(saveBtn, cancelBtn);
+    editor.append(cvInput, coverInput, actions);
+    docsTd.appendChild(editor);
+
+    if (!isSaving) {
+      requestAnimationFrame(() => {
+        cvInput.focus();
+        cvInput.select();
+      });
+    }
+    return;
+  }
+
+  const cvLabel = normalizeDocumentLabel(job.cvLabel);
+  const coverLabel = normalizeDocumentLabel(job.coverLetterLabel);
+  const triggerBtn = document.createElement("button");
+  triggerBtn.type = "button";
+  triggerBtn.className = "jobs-docs-trigger";
+  triggerBtn.dataset.action = "edit-docs";
+
+  if (!cvLabel && !coverLabel) {
+    triggerBtn.classList.add("jobs-docs-add");
+    triggerBtn.textContent = "Ajouter";
+    triggerBtn.title = "Ajouter un label CV ou lettre";
+    triggerBtn.setAttribute("aria-label", "Ajouter des documents pour cette offre");
+  } else {
+    const summaryParts = [];
+    if (cvLabel) {
+      const cvLine = document.createElement("span");
+      cvLine.className = "jobs-docs-line";
+      const cvText = `CV : ${cvLabel}`;
+      cvLine.textContent = cvText;
+      triggerBtn.appendChild(cvLine);
+      summaryParts.push(cvText);
+    }
+    if (coverLabel) {
+      const coverLine = document.createElement("span");
+      coverLine.className = "jobs-docs-line";
+      const coverText = `LM : ${coverLabel}`;
+      coverLine.textContent = coverText;
+      triggerBtn.appendChild(coverLine);
+      summaryParts.push(coverText);
+    }
+    const summary = summaryParts.join(" | ");
+    triggerBtn.title = `${summary} (cliquer pour modifier)`;
+    triggerBtn.setAttribute("aria-label", `Modifier les documents (${summary})`);
+  }
+
+  docsTd.appendChild(triggerBtn);
+}
+
+function updateJobDocsCells(jobIds) {
+  const uniqueIds = new Set(jobIds.filter(Boolean));
+  for (const jobId of uniqueIds) {
+    const tr = elements.jobsDbTbody.querySelector(
+      `tr[data-job-id="${CSS.escape(jobId)}"]`
+    );
+    const job = linkedinJobs.find((item) => item.jobId === jobId);
+    const docsTd = tr?.querySelector(".jobs-db-docs-cell");
+    if (!job || !docsTd) continue;
+    populateJobDocsCell(docsTd, job);
+  }
+}
+
+function startEditJobDocs(jobId) {
+  if (savingJobDocsId) return;
+  const prevId = editingJobDocsId;
+  editingJobDocsId = jobId;
+  updateJobDocsCells([prevId, jobId]);
+}
+
+function cancelEditJobDocs() {
+  if (savingJobDocsId) return;
+  const prevId = editingJobDocsId;
+  editingJobDocsId = null;
+  if (hasPendingJobsDbRender) {
+    hasPendingJobsDbRender = false;
+    renderJobsDbTable();
+  } else {
+    updateJobDocsCells([prevId]);
+  }
+}
+
+function setJobDocsEditorDisabled(tr, disabled) {
+  for (const el of tr.querySelectorAll(".jobs-docs-input, .jobs-docs-actions button")) {
+    el.disabled = disabled;
+  }
+}
+
+async function saveJobDocs(jobId, tr) {
+  if (savingJobDocsId) return;
+
+  const cvInput = tr.querySelector('input[data-field="cv"]');
+  const coverInput = tr.querySelector('input[data-field="cover"]');
+  const cvLabel = normalizeDocumentLabel(cvInput?.value || "");
+  const coverLetterLabel = normalizeDocumentLabel(coverInput?.value || "");
+
+  savingJobDocsId = jobId;
+  setJobDocsEditorDisabled(tr, true);
+
+  let response;
+  try {
+    response = await chrome.runtime.sendMessage({
+      type: "UPDATE_JOB_DOCUMENTS",
+      jobId,
+      cvLabel,
+      coverLetterLabel
+    });
+  } catch {
+    response = { ok: false, error: "Impossible de contacter l'extension." };
+  } finally {
+    savingJobDocsId = null;
+  }
+
+  if (!response?.ok) {
+    if (tr.isConnected) {
+      setJobDocsEditorDisabled(tr, false);
+    }
+    showStatus(
+      response?.error || "Impossible d'enregistrer les documents.",
+      "error"
+    );
+    return;
+  }
+
+  const targetJob = linkedinJobs.find((item) => item.jobId === jobId);
+  if (targetJob) {
+    if (response.cvLabel) {
+      targetJob.cvLabel = response.cvLabel;
+    } else {
+      delete targetJob.cvLabel;
+    }
+    if (response.coverLetterLabel) {
+      targetJob.coverLetterLabel = response.coverLetterLabel;
+    } else {
+      delete targetJob.coverLetterLabel;
+    }
+  }
+
+  if (editingJobDocsId === jobId) {
+    editingJobDocsId = null;
+  }
+
+  if (isJobsDbOpen) {
+    if (hasPendingJobsDbRender) {
+      hasPendingJobsDbRender = false;
+      renderJobsDbTable();
+    } else {
+      updateJobDocsCells([jobId]);
+    }
+  }
+
+  if (response.unchanged) {
+    showStatus("Aucun changement.", "info");
+  } else if (!response.cvLabel && !response.coverLetterLabel) {
+    showStatus("Labels de documents supprimés.", "info");
+  } else {
+    showStatus("Documents enregistrés.", "success");
+  }
+}
+
 function closeJobsDb() {
   isJobsDbOpen = false;
+  editingJobDocsId = null;
+  hasPendingJobsDbRender = false;
   elements.jobsDbView.hidden = true;
   elements.skillsView.hidden = false;
 }
@@ -383,6 +596,9 @@ function renderJobsDbTable() {
 
   for (const job of visibleJobs) {
     const tr = document.createElement("tr");
+    if (job.jobId) {
+      tr.dataset.jobId = job.jobId;
+    }
 
     const titleTd = document.createElement("td");
     titleTd.className = "jobs-db-title";
@@ -407,6 +623,10 @@ function renderJobsDbTable() {
     statusBadge.textContent = statusValue;
     statusTd.appendChild(statusBadge);
 
+    const docsTd = document.createElement("td");
+    docsTd.className = "jobs-db-docs-cell";
+    populateJobDocsCell(docsTd, job);
+
     const dateTs = job.appliedAt || job.lastSeenAt || job.firstSeenAt;
     const dateTd = document.createElement("td");
     dateTd.className = "jobs-db-muted";
@@ -422,7 +642,7 @@ function renderJobsDbTable() {
     link.title = job.url || "";
     linkTd.appendChild(link);
 
-    tr.append(titleTd, companyTd, typeTd, statusTd, dateTd, linkTd);
+    tr.append(titleTd, companyTd, typeTd, statusTd, docsTd, dateTd, linkTd);
     fragment.appendChild(tr);
   }
 
@@ -916,6 +1136,40 @@ elements.openJobsDbBtn.addEventListener("click", openJobsDb);
 elements.backToSkillsBtn.addEventListener("click", closeJobsDb);
 elements.loadMoreJobsBtn.addEventListener("click", showMoreJobs);
 
+elements.jobsDbTbody.addEventListener("click", (event) => {
+  const btn = event.target.closest("button[data-action]");
+  if (!btn) return;
+  const tr = btn.closest("tr[data-job-id]");
+  const jobId = tr?.dataset.jobId;
+  if (!jobId) return;
+
+  switch (btn.dataset.action) {
+    case "edit-docs":
+      startEditJobDocs(jobId);
+      break;
+    case "save-docs":
+      saveJobDocs(jobId, tr);
+      break;
+    case "cancel-docs":
+      cancelEditJobDocs();
+      break;
+  }
+});
+
+elements.jobsDbTbody.addEventListener("keydown", (event) => {
+  if (!event.target.classList.contains("jobs-docs-input")) return;
+  const tr = event.target.closest("tr[data-job-id]");
+  if (!tr?.dataset.jobId) return;
+
+  if (event.key === "Enter") {
+    event.preventDefault();
+    saveJobDocs(tr.dataset.jobId, tr);
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    cancelEditJobDocs();
+  }
+});
+
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
   if (changes[STORAGE_KEYS.LINKEDIN_JOBS]) {
@@ -923,7 +1177,13 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     linkedinJobs = Array.isArray(nextList) ? nextList : [];
     updateJobsDbButton();
     if (isJobsDbOpen) {
-      renderJobsDbTable();
+      if (editingJobDocsId !== null) {
+        hasPendingJobsDbRender = true;
+        elements.jobsDbTitle.textContent = `Base d'offres LinkedIn (${linkedinJobs.length})`;
+      } else {
+        hasPendingJobsDbRender = false;
+        renderJobsDbTable();
+      }
     }
   }
 });

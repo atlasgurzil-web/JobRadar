@@ -154,6 +154,60 @@ body {
   align-self: center;
 }
 
+.jobs-db-docs-cell {
+  max-width: 190px;
+}
+
+.jobs-docs-trigger {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 4px 6px;
+  background: transparent;
+  color: var(--text);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.jobs-docs-trigger:hover {
+  background: var(--surface-hover);
+}
+
+.jobs-docs-line {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jobs-docs-add {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.jobs-docs-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.jobs-docs-input {
+  width: 100%;
+  min-width: 140px;
+  padding: 4px 6px !important;
+  font-size: 12px;
+}
+
+.jobs-docs-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 button {
   font-family: inherit;
   font-size: 13px;
